@@ -56,6 +56,29 @@ void notifier_on_mouse_activity(uint8_t kind) {
 // so encoder scroll also flushes pending mod-taps — see MOD_TAP_ASSIST.md §5.2
 // (qmkonnect spec). Host-reported activity needs nothing more than the hook above.
 
+// Eager mods (Achordion pattern, getreuer.info/posts/keyboards/achordion):
+// Ctrl and Shift register the instant the key goes down, so mouse chords
+// (Ctrl+click, Ctrl/Shift+scroll) land modded even inside the tapping-term
+// window. If the key settles as a tap, on_release() unregisters the mod
+// before the tap fires — at worst a brief mod flash. Alt/GUI stay lazy,
+// matching Achordion's default.
+static bool is_eager_mod(uint16_t mod_code) {
+    switch (mod_code) {
+        case KC_LCTL:
+        case KC_RCTL:
+            return true;
+        case KC_LSFT:
+        case KC_RSFT:
+            // NOTE: Achordion skips eager Shift while Caps Word is on; this
+            // core's caps_word API exposes no state getter, so we don't. If
+            // the CAPS_WORD_TOGGLE flash ever bites, track state next to
+            // caps_word_toggle() in custom_keycodes.c and check it here.
+            return true;
+        default:
+            return false;
+    }
+}
+
 void on_press(uint16_t keycode, uint16_t mod_code) {
     int found_key = -1;
 
@@ -92,6 +115,13 @@ void on_press(uint16_t keycode, uint16_t mod_code) {
     mod_states[found_key].keycode = keycode;
     mod_states[found_key].mod_code = mod_code;
     mod_states[found_key].time_activated = timer_read();
+
+    // Eager: the mod is live from the moment of keypress. Every later path
+    // (matrix_scan timeout, on_other_press flush) re-registers idempotently,
+    // and on_release() unregisters before the tap callback runs.
+    if (is_eager_mod(mod_code)) {
+        register_code(mod_code);
+    }
 }
 
 bool on_release(uint16_t keycode, uint16_t mod_code) {

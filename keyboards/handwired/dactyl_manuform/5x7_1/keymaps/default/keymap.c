@@ -370,6 +370,7 @@ DEFINE_ENCODER_PAIRS({ });
 // another key is pressed before release — allowlist: unlisted keys default off)
 const uint16_t hold_keys[] = {
     RSFT_T(KC_ENT),  // Right Shift / Enter
+    RCTL_T(KC_SPC),
 };
 // Size companions, exported for the machinery in per_key_settings.c
 const uint8_t hold_keys_size = sizeof(hold_keys) / sizeof(hold_keys[0]);
@@ -403,6 +404,7 @@ LEADER_GLOBAL(
     L_STR((KC_J), L_PW(PASSWORD1)),
     L_STR((KC_K), L_PW(PASSWORD2)),
     L_STR((KC_SCLN), L_PW(BITWARDENPW)),
+    L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
     L_STR((KC_P), "~/projects/"),
     L_STR((KC_D), "~/Downloads/")
 )
@@ -415,6 +417,7 @@ LEADER_LAYERS(
         L_STR((KC_S), "~/src/"),
         L_STR((KC_C), "~/.config/"),
         L_STR((KC_L), "~/.local/"),
+        L_STR((KC_DOT), "~/.pi/agent/"),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
 
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
