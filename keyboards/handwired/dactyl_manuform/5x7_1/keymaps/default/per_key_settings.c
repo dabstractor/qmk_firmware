@@ -34,9 +34,6 @@ uint16_t get_tapping_term(uint16_t keycode, keyrecord_t *record) {
             return TAPPING_TERM + 100;
         case RSFT_T(KC_ENT):
             return TAPPING_TERM - 50;
-        case TT(_NUMPAD):
-        case TT(_FN):
-            return TAPPING_TERM - 100;
         default:
             return TAPPING_TERM;
     }
@@ -44,8 +41,8 @@ uint16_t get_tapping_term(uint16_t keycode, keyrecord_t *record) {
 
 bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) {
     switch (keycode) {
-        case LT(1, KC_BSPC):
-            // Immediately select the hold action when another key is tapped.
+        case RSFT_T(KC_ENT):
+        //     // Immediately select the hold action when another key is tapped.
             return true;
         default:
             // Do not select the hold action when another key is tapped.

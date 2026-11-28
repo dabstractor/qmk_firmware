@@ -269,7 +269,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         // right hand
         KC_F11,   KC_F6,       KC_F7,      KC_F8,    KC_F9,       KC_F10,    QK_BOOT,
         KC_F12,   KC_F6,       KC_F7,      KC_F8,    KC_F9,       KC_F10,    _______,
-        KC_F13,   MS_BTN4,     _______,    KC_UP,    MS_BTN5,  _______,   _______,
+        KC_F13,   MS_BTN4,     _______,    KC_UP,    MS_BTN5,     _______,   _______,
         KC_F14,   _______,     KC_LEFT,    KC_DOWN,  KC_RGHT,     KC_F23,    KC_F24,
                                            KC_F21,   KC_F22,      _______,   TG(_FN),
         _______,  _______,
@@ -334,7 +334,8 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     /* [_MAC]         = TRANS_ENCODER, */
     [_NEOVIM]      = TRANS_ENCODER,
     [_BROWSER]     = TRANS_ENCODER,
-    [_TERMINAL]    = { ENCODER_CCW_CW(KC_LEFT, KC_RIGHT), ENCODER_CCW_CW(KC_UP, KC_DOWN) },
+    [_TERMINAL]     = TRANS_ENCODER,
+    // [_TERMINAL]    = { ENCODER_CCW_CW(KC_LEFT, KC_RIGHT), ENCODER_CCW_CW(KC_UP, KC_DOWN) },
     [_JITSI]       = TRANS_ENCODER,
     [_INKSCAPE]    = TRANS_ENCODER,
     [_BLENDER]     = TRANS_ENCODER,
@@ -369,8 +370,7 @@ DEFINE_ENCODER_PAIRS({ });
 // Keys that use "hold on other key press" behavior (hold wins immediately when
 // another key is pressed before release — allowlist: unlisted keys default off)
 const uint16_t hold_keys[] = {
-    RSFT_T(KC_ENT),  // Right Shift / Enter
-    RCTL_T(KC_SPC),
+    RSFT_T(KC_ENT),  // Right Shift / Enter // Because pressing Enter when you don't want to is nasty stuff
 };
 // Size companions, exported for the machinery in per_key_settings.c
 const uint8_t hold_keys_size = sizeof(hold_keys) / sizeof(hold_keys[0]);
