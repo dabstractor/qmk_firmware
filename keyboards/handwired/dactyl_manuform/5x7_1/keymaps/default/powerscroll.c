@@ -9,7 +9,7 @@
 #endif
 
 #ifndef POWERSCROLL_DELAY_MS
-#    define POWERSCROLL_DELAY_MS 10
+#    define POWERSCROLL_DELAY_MS 1
 #endif
 
 #ifndef MAX_POWERSCROLL_STREAMS
@@ -26,7 +26,7 @@ bool process_custom_key_user(uint16_t keycode, keyrecord_t *record);
 typedef struct {
     bool is_active;              // Stream currently running
     uint16_t last_tap_time;      // Last time we sent a scroll event (timer_read() format)
-    uint8_t remaining_taps;      // How many more scroll events to send
+    uint16_t remaining_taps;     // How many more scroll events to send
     uint16_t keycode;            // Which keycode to send (MS_WHLU, etc.)
     uint8_t tap_interval_ms;     // Delay between taps (POWERSCROLL_DELAY_MS)
     uint8_t stream_id;           // Unique identifier for debugging
@@ -263,10 +263,12 @@ static void powerscroll_schedule_taps(uint16_t keycode, uint8_t times) {
     // Initialize or extend the stream
     PowerscrollStream* stream = &powerscroll_streams[stream_slot];
     if (stream->is_active && stream->keycode == keycode) {
-        // Extend existing stream by adding more taps
-        uprintf("POWERSCROLL: extending existing stream %d (ID %d) by %d taps (was %d, now %d)\n",
-               stream_slot, stream->stream_id, times, stream->remaining_taps, stream->remaining_taps + times);
-        stream->remaining_taps += times;
+        // Extend the backlog without wrapping when it reaches capacity.
+        uint32_t pending = (uint32_t)stream->remaining_taps + times;
+        uint16_t capped_pending = pending > UINT16_MAX ? UINT16_MAX : (uint16_t)pending;
+        uprintf("POWERSCROLL: extending existing stream %d (ID %d) by %d taps (was %u, now %u)\n",
+               stream_slot, stream->stream_id, times, (unsigned)stream->remaining_taps, (unsigned)capped_pending);
+        stream->remaining_taps = capped_pending;
     } else {
         // Initialize new stream
         stream->is_active = true;
@@ -283,7 +285,7 @@ static void powerscroll_schedule_taps(uint16_t keycode, uint8_t times) {
         // Send first tap immediately for responsiveness
         tap_code16(keycode);
         stream->remaining_taps--;
-        uprintf("POWERSCROLL: sent immediate tap, %d remaining\n", stream->remaining_taps);
+        uprintf("POWERSCROLL: sent immediate tap, %u remaining\n", (unsigned)stream->remaining_taps);
     }
 }
 
