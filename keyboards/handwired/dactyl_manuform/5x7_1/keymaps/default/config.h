@@ -41,6 +41,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define HOLD_ON_OTHER_KEY_PRESS
 #define HOLD_ON_OTHER_KEY_PRESS_PER_KEY
 #define DUMMY_MOD_NEUTRALIZER_KEYCODE KC_F18
+#define SPECULATIVE_HOLD
 
 #define MK_COMBINED
 #define MOUSEKEY_DELAY 1

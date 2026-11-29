@@ -372,13 +372,21 @@ DEFINE_ENCODER_PAIRS({ });
 const uint16_t hold_keys[] = {
     RSFT_T(KC_ENT),  // Right Shift / Enter // Because pressing Enter when you don't want to is nasty stuff
 };
-// Size companions, exported for the machinery in per_key_settings.c
-const uint8_t hold_keys_size = sizeof(hold_keys) / sizeof(hold_keys[0]);
 
 // Keys that use retro tapping behavior (held past TAPPING_TERM retroactively
 // sends the tap)
-const uint16_t retro_tapping_keys[] = {};
-const uint8_t retro_tapping_keys_size = sizeof(retro_tapping_keys) / sizeof(retro_tapping_keys[0]);
+const uint16_t retro_tapping_keys[] = {
+    // so lonely here
+};
+
+const uint16_t permissive_hold_keys[] = {
+    RSFT_T(KC_ENT),
+};
+
+const uint16_t speculative_hold_keys[] = {
+    RSFT_T(KC_ENT),
+    RCTL_T(KC_SPC)
+};
 
 // ============================================================================
 // LEADER SEQUENCES — the ONLY leader surface. Everything leader-related is
@@ -643,3 +651,11 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
         }
     }
 }
+
+// Size companions, exported for the machinery in per_key_settings.c
+const uint8_t hold_keys_size = sizeof(hold_keys) / sizeof(hold_keys[0]);
+const uint8_t retro_tapping_keys_size = sizeof(retro_tapping_keys) / sizeof(retro_tapping_keys[0]);
+const uint8_t permissive_hold_keys_size = sizeof(permissive_hold_keys) / sizeof(permissive_hold_keys[0]);
+const uint8_t speculative_hold_keys_size = sizeof(speculative_hold_keys) / sizeof(speculative_hold_keys[0]);
+
+

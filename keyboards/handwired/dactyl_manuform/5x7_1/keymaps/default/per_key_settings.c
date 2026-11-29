@@ -6,6 +6,10 @@ extern const uint16_t hold_keys[];
 extern const uint8_t hold_keys_size;
 extern const uint16_t retro_tapping_keys[];
 extern const uint8_t retro_tapping_keys_size;
+extern const uint16_t permissive_hold_keys[];
+extern const uint8_t permissive_hold_keys_size;
+extern const uint16_t speculative_hold_keys[];
+extern const uint8_t speculative_hold_keys_size;
 
 // Check if a key should enable mod hold on key down instead of waiting for it to release first
 bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
@@ -31,21 +35,28 @@ uint16_t get_tapping_term(uint16_t keycode, keyrecord_t *record) {
     switch (keycode) {
         case RCTL_T(KC_SPC):
         case RGUI_T(KC_BSPC):
-            return TAPPING_TERM + 100;
+            return TAPPING_TERM + 150;
         case RSFT_T(KC_ENT):
-            return TAPPING_TERM - 50;
+            return TAPPING_TERM - 25;
         default:
             return TAPPING_TERM;
     }
 }
 
 bool get_permissive_hold(uint16_t keycode, keyrecord_t *record) {
-    switch (keycode) {
-        case RSFT_T(KC_ENT):
-        //     // Immediately select the hold action when another key is tapped.
+for (uint8_t i = 0; i < permissive_hold_keys_size; i++) {
+        if (keycode == permissive_hold_keys[i]) {
             return true;
-        default:
-            // Do not select the hold action when another key is tapped.
-            return false;
+        }
     }
+    return false;
+}
+
+bool get_speculative_hold(uint16_t keycode, keyrecord_t* record) {
+    switch (keycode) { // These keys may be speculatively held.
+        case RSFT_T(KC_ENT):
+        case RCTL_T(KC_SPC):
+            return true;
+    }
+    return false; // Disable otherwise.
 }
