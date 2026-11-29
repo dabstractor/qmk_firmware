@@ -4,8 +4,71 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-BIN=$(mktemp /tmp/test_vim_lazy_insert.XXXXXX)
-trap 'rm -f "$BIN"' EXIT
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+# QMK passes QMK_KEYBOARD_H on the command line; here it resolves to the host
+# stand-in tests/fake/QMK_KEYBOARD_H.
+CFLAGS=(-std=c11 -Wall -Wextra -Werror -I. -Ifake -I"$TMP" '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
 
-cc -std=c11 -Wall -Wextra -Werror -o "$BIN" test_vim_lazy_insert.c
-"$BIN"
+# ---- existing: vim lazy insert ------------------------------------------------
+cc "${CFLAGS[@]}" -o "$TMP/test_vim_lazy_insert" test_vim_lazy_insert.c
+"$TMP/test_vim_lazy_insert"
+
+# ---- custom mod-taps ------------------------------------------------------------
+# The policy declarations are cut VERBATIM from ../keymap.c so the host tests
+# compile exactly the bindings the firmware does (no second copy to drift).
+extract() { # macro-name
+    awk -v n="$1" '$0 ~ "^#define " n "\\(" { p = 1 } p { print } p && !/\\$/ { exit }' ../keymap.c
+}
+extract CUSTOM_MOD_TAPS > "$TMP/keymap_policy.inc"
+extract NATIVE_TAP_HOLD >> "$TMP/keymap_policy.inc"
+grep -q 'X(VIM_COMMAND' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAPS from keymap.c"; exit 1; }
+grep -q 'X(RSFT_T(KC_ENT)' "$TMP/keymap_policy.inc" || { echo "could not extract NATIVE_TAP_HOLD from keymap.c"; exit 1; }
+
+cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
+"$TMP/test_custom_mod_tap"
+cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap_overrides" test_custom_mod_tap_overrides.c
+"$TMP/test_custom_mod_tap_overrides"
+
+# ---- build-time rejection: malformed declarations must not compile -------------
+PRELUDE='#include "cmt_fakes.h"
+#include "../custom_keycodes.h"'
+expect_reject() { # name, expected-diagnostic-regex, source
+    local name="$1" want="$2" src="$3"
+    if printf '%s\n' "$src" | cc "${CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt"; then
+        echo "  FAIL (accepted): $name"; exit 1
+    fi
+    if ! grep -qiE "$want" "$TMP/err.txt"; then
+        echo "  FAIL (rejected for the wrong reason): $name"; sed 's/^/      /' "$TMP/err.txt" | head -6; exit 1
+    fi
+    echo "  ok (rejected): $name"
+}
+echo "build-time rejection:"
+expect_reject "custom permissive hold" "no member named .permissive" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.permissive = CMT_ON))
+#include \"../custom_mod_map.c\""
+expect_reject "duplicate custom binding" "duplicate case" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command) X(TMUX_ZOOM, KC_LALT, tmux_zoom) X(VIM_COMMAND, KC_LALT, vim_command)
+#include \"../custom_mod_map.c\""
+expect_reject "non-modifier hold" "static assertion" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_A, vim_command)
+#include \"../custom_mod_map.c\""
+expect_reject "bare true/false setting" "." "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.hold_on_press = false))
+#include \"../custom_mod_map.c\""
+expect_reject "unknown setting" "no member named" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.typo = CMT_ON))
+#include \"../custom_mod_map.c\""
+expect_reject "wrong handler shape" "incompatible" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, send_tmux_leader)
+#include \"../custom_mod_map.c\""
+expect_reject "native: duplicate key" "duplicate case" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)
+#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.speculative = CMT_ON)) X(RSFT_T(KC_ENT), NTH_SET(.retro = CMT_ON))
+#include \"../custom_mod_map.c\"
+#include \"../per_key_settings.c\""
+expect_reject "native: unknown setting" "no member named" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)
+#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.eager = CMT_ON))
+#include \"../custom_mod_map.c\"
+#include \"../per_key_settings.c\""

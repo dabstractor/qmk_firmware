@@ -34,7 +34,7 @@ enum custom_keycodes {
     VIM_COMMAND,
     TOGGLE_MOUSE,
     COLON,
-    CHROME_URL_BAR,
+    BROWSER_URL_BAR,
     TAB_EXTRACT,
     CTRL_C,
     CTRL_K,
@@ -65,7 +65,7 @@ void copy(uint16_t keycode, keyrecord_t *record);
 void paste(uint16_t keycode, keyrecord_t *record);
 void select_all(uint16_t keycode, keyrecord_t *record);
 void colon(uint16_t keycode, keyrecord_t *record);
-void chrome_url_bar(uint16_t keycode, keyrecord_t *record);
+void browser_url_bar(uint16_t keycode, keyrecord_t *record);
 void tab_extract(uint16_t keycode, keyrecord_t *record);
 void tab_combine(uint16_t keycode, keyrecord_t *record);
 void tab_extract_combine(uint16_t keycode, keyrecord_t *record);

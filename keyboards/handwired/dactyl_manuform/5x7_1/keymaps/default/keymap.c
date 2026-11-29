@@ -3,15 +3,13 @@
 #include "notifier.h"
 #include "./qmk-field-kit/field_kit.h"
 #include "./secrets.h"
-#include "./custom_mod_map.c"
-#include "./per_key_settings.c"
+#include "./layers.c" // layer indices first: handlers and policy tables name them
 #include "./custom_keycodes.c"
 #include "./custom_keycodes.h"
 #include "./powerscroll.h"
 #include "./powerscroll.c"
 #include "./encoder_pairs.h"
 #include "./encoder_pairs.c"
-#include "./layers.c"
 #include "./macros.c"
 #include "./tap_dance.c"
 #include "./leader_layers.c"
@@ -28,7 +26,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_GRV,           KC_1,              KC_2,     KC_3,   KC_4,   KC_5,   KC_HOME,
         KC_TAB,           KC_Q,              KC_W,     KC_E,   KC_R,   KC_T,   KC_END,
         KC_ESC,           KC_A,              KC_S,     KC_D,   KC_F,   KC_G,   KC_PGUP,
-        LSFT_T(KC_CAPS),  KC_Z,              KC_X,     KC_C,   KC_V,   KC_B,   KC_PGDN,
+        MO(_MOUSE),       KC_Z,              KC_X,     KC_C,   KC_V,   KC_B,   KC_PGDN,
         KC_ENT,           POWERSCROLL_HOLD,  KC_LBRC,  KC_RBRC,
                                              CAPS_WORD_TOGGLE,  TMUX_LEADER,
                                              KC_LALT,           TERM_TOGGLE,
@@ -77,7 +75,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______,  _______,  _______,  _______,  _______,  _______,  KC_EQL,
         _______,  _______,  _______,  _______,  _______,  _______,  KC_MINS,
         _______,  _______,  _______,  _______,
-                                                          _______,  CHROME_URL_BAR,
+                                                          _______,  BROWSER_URL_BAR,
                                                           CTRL_K,   _______,
                                                           _______,  _______,
                                                           MS_BTN4,
@@ -366,27 +364,78 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
 DEFINE_ENCODER_PAIRS({ });
 #endif
 
+#ifdef COMBO_ENABLE
+// Both thumb Shifts toggle Caps Lock; their individual tap actions stay intact.
+enum { SHIFT_CHORD_CAPS };
 
-// Keys that use "hold on other key press" behavior (hold wins immediately when
-// another key is pressed before release — allowlist: unlisted keys default off)
-const uint16_t hold_keys[] = {
-    RSFT_T(KC_ENT),  // Right Shift / Enter // Because pressing Enter when you don't want to is nasty stuff
+static const uint16_t PROGMEM shift_chord[] = {
+    CAPS_WORD_TOGGLE, RSFT_T(KC_ENT), COMBO_END
 };
 
-// Keys that use retro tapping behavior (held past TAPPING_TERM retroactively
-// sends the tap)
-const uint16_t retro_tapping_keys[] = {
-    // so lonely here
+combo_t key_combos[] = {
+    [SHIFT_CHORD_CAPS] = COMBO_ACTION(shift_chord),
 };
 
-const uint16_t permissive_hold_keys[] = {
-    RSFT_T(KC_ENT),
-};
+void process_combo_event(uint16_t index, bool pressed) {
+    if (index == SHIFT_CHORD_CAPS && pressed) {
+        // Send directly so keyboard Vim mode cannot consume Caps Lock.
+        caps_word_off();
+        tap_code(KC_CAPS);
+    }
+}
+#endif
 
-const uint16_t speculative_hold_keys[] = {
-    RSFT_T(KC_ENT),
-    RCTL_T(KC_SPC)
-};
+
+// ============================================================================
+// TAP/HOLD POLICY — the only place tap/hold behaviour is declared.
+// (Machinery: custom_mod_map.c, per_key_settings.c — never edited.)
+//
+// Custom mod-taps, one row each:  X(name, hold modifier, tap handler[, CMT_SET(…)])
+//   The layout still says `name`; tap runs the handler, hold registers the
+//   modifier. Settings are optional; anything omitted keeps the legacy
+//   default: hold on other key press ON, retro tap OFF, base TAPPING_TERM,
+//   Ctrl/Shift live from key-down (eager), GUI/Alt registered only once the
+//   hold is decided (lazy).
+//     .term = TAPPING_TERM + 50       tapping term in ms
+//     .hold_on_press = CMT_OFF        tap fires immediately BEFORE the other key
+//     .retro = CMT_ON                 an isolated long press still taps on release
+//     .eager = CMT_ON / CMT_OFF       modifier live from key-down, or only on hold
+//   A duplicate name, a non-modifier hold, an unknown setting, or true/false
+//   where CMT_ON/CMT_OFF belongs fails the build. Permissive hold is not
+//   available for custom keys yet (build error).
+//
+// Native QMK mod-taps — nondefault settings only:  X(keycode, NTH_SET(…))
+//   with .term, .hold_on_press, .permissive, .retro, .speculative.
+//   Unlisted keys use QMK's defaults.
+// ============================================================================
+#define CUSTOM_MOD_TAPS(X)                        \
+    X(TERM_TOGGLE,       KC_LGUI, term_toggle)     \
+    X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
+    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle) \
+    X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
+    X(BROWSER_URL_BAR,   KC_LCTL, browser_url_bar)  \
+    X(TAB_EXTRACT,       KC_RALT, tab_extract_combine) \
+    X(CTRL_C,            KC_RALT, ctrl_c)          \
+    X(CTRL_K,            KC_LALT, ctrl_k)          \
+    X(CTRL_W,            KC_LCTL, ctrl_w)          \
+    X(TMUX_LAST_SESSION, KC_RALT, tmux_win_prev)   \
+    X(TMUX_SESSIONX,     KC_LALT, tmux_sessionx)   \
+    X(TMUX_ZOOM,         KC_LALT, tmux_zoom)       \
+    X(TMUX_COPY_MODE,    KC_LALT, tmux_copy_mode)  \
+    X(VIM_COMMAND,       KC_LALT, vim_command)     \
+    X(VIM_BUFFERS,       KC_LCTL, vim_buffers)     \
+    X(VIM_TAB_LEADER,    KC_RALT, vim_tab_leader)  \
+    X(VLC_START_STOP,    KC_LCTL, vlc_start_stop)
+
+#define NATIVE_TAP_HOLD(X) \
+    X(RSFT_T(KC_ENT), NTH_SET(.term = TAPPING_TERM - 25,  .hold_on_press = CMT_ON, .permissive = CMT_ON, .speculative = CMT_ON)) \
+    X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
+    X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPPING_TERM + 150))
+
+// Machinery: builds the tables above into the custom dispatcher and QMK's
+// per-key callbacks.
+#include "./custom_mod_map.c"
+#include "./per_key_settings.c"
 
 // ============================================================================
 // LEADER SEQUENCES — the ONLY leader surface. Everything leader-related is
@@ -431,84 +480,32 @@ LEADER_LAYERS(
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )
+    L_LAYER(_BROWSER,
+        L_FN((KC_Y), browser_move_tab_mod)
+    )
 )
 
-CustomModMap CUSTOM_MOD_TAP_KEYS[] = {
-    { TERM_TOGGLE, KC_LGUI },
-    { TMUX_LEADER, KC_LCTL },
-    { CAPS_WORD_TOGGLE, KC_LSFT },
-    { TOGGLE_MOUSE, KC_RSFT },
-    { CHROME_URL_BAR, KC_LCTL },
-    { TAB_EXTRACT, KC_RALT },
-    { CTRL_C, KC_RALT },
-    { CTRL_K, KC_LALT },
-    { CTRL_W, KC_LCTL },
-    { TMUX_LAST_SESSION, KC_RALT },
-    { TMUX_SESSIONX, KC_LALT },
-    { TMUX_ZOOM, KC_LALT },
-    { TMUX_COPY_MODE, KC_LALT },
-    { VIM_COMMAND, KC_LALT },
-    { VIM_BUFFERS, KC_LCTL },
-    { VIM_TAB_LEADER, KC_RALT },
-    { VLC_START_STOP, KC_LCTL }
-};
 
-bool process_custom_mod_tap_user(uint16_t keycode, keyrecord_t *record) {
-    bool found_key = false;
-
-    for (size_t i = 0; i < sizeof(CUSTOM_MOD_TAP_KEYS) / sizeof(CUSTOM_MOD_TAP_KEYS[0]); ++i) {
-        if (CUSTOM_MOD_TAP_KEYS[i].keycode == keycode) {
-            found_key = true;
-
-            if (record->event.pressed) {
-                on_press(keycode, CUSTOM_MOD_TAP_KEYS[i].mod_code);
-                return false;
-            } else {
-                return on_release(keycode, CUSTOM_MOD_TAP_KEYS[i].mod_code);
-            }
-        }
-    }
-
-    if (!found_key && record->event.pressed) on_other_press();
-
-    return true;
-}
-
+// Plain custom keys (no hold side). Custom mod-taps live in CUSTOM_MOD_TAPS
+// above — their tap handler is part of that row, not a second table here.
 KeyCallback CUSTOM_KEYS[] = {
     { DBL_SPACE, &double_space },
     { TOGGLE_VIM, &toggle_vim },
     { CLICK_THIS_SPOT, &click_this_spot },
     { WORKSPACE_LEFT, &workspace_left },
     { WORKSPACE_RIGHT, &workspace_right },
-    { TERM_TOGGLE, &term_toggle },
     { KILL_RUN, &kill_run },
     { TERM_KILL_RUN, &term_kill_run },
-    { TMUX_LEADER, &tmux_leader },
     { TMUX_TAB_NEXT, &tmux_tab_next },
     { TMUX_TAB_PREV, &tmux_tab_prev },
-    { TMUX_LAST_SESSION, &tmux_win_prev },
-    { TMUX_ZOOM, &tmux_zoom },
-    { TMUX_COPY_MODE, &tmux_copy_mode },
     { TMUX_HISTORY_BACK, &tmux_history_back },
     { TMUX_HISTORY_FORWARD, &tmux_history_forward },
-    { TMUX_SESSIONX, &tmux_sessionx },
-    { CAPS_WORD_TOGGLE, &activate_caps_word_toggle },
-    { TOGGLE_MOUSE, &toggle_mouse_layer },
-    { CHROME_URL_BAR, &chrome_url_bar },
-    { TAB_EXTRACT, &tab_extract_combine },
     { SELECT_ALL, &select_all },
     { COPY, &copy },
     { PASTE, &paste },
-    { VIM_BUFFERS, &vim_buffers },
-    { VIM_TAB_LEADER, &vim_tab_leader },
-    { VIM_COMMAND, &vim_command },
-    { CTRL_C, &ctrl_c },
-    { CTRL_K, &ctrl_k },
-    { CTRL_W, &ctrl_w },
     { MATTERHORN_PREV, &matterhorn_prev },
     { MATTERHORN_NEXT, &matterhorn_next },
-    { MOUSE_TO_CORNER, &mouse_to_corner },
-    { VLC_START_STOP, &vlc_start_stop }
+    { MOUSE_TO_CORNER, &mouse_to_corner }
 };
 
 bool process_custom_key_user(uint16_t keycode, keyrecord_t *record) {
@@ -564,9 +561,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     // defaults — e.g. caps_word_press_user() returning false turned caps word
     // OFF on the press-half of a CAPS_WORD_TOGGLE tap, so the release-half toggle
     // re-enabled it and the key could never turn caps word off.
-    if (!process_custom_mod_tap_user(keycode, record)) {
-        // Mod-tap machinery owns this event: the press of a CUSTOM_MOD_TAP_KEYS
-        // key, or its release when it resolved to hold-instead-of-tap.
+    if (!custom_mod_tap_process(keycode, record)) {
+        // Mod-tap machinery owns this event: the press of a CUSTOM_MOD_TAPS
+        // key, its release when it resolved to hold-instead-of-tap, and the
+        // tap itself (the machinery runs the row's handler).
         return false;
     }
 
@@ -652,10 +650,5 @@ void raw_hid_receive(uint8_t *data, uint8_t length) {
     }
 }
 
-// Size companions, exported for the machinery in per_key_settings.c
-const uint8_t hold_keys_size = sizeof(hold_keys) / sizeof(hold_keys[0]);
-const uint8_t retro_tapping_keys_size = sizeof(retro_tapping_keys) / sizeof(retro_tapping_keys[0]);
-const uint8_t permissive_hold_keys_size = sizeof(permissive_hold_keys) / sizeof(permissive_hold_keys[0]);
-const uint8_t speculative_hold_keys_size = sizeof(speculative_hold_keys) / sizeof(speculative_hold_keys[0]);
 
 

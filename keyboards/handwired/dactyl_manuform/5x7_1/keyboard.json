@@ -25,8 +25,9 @@
     "features": {
         "bootmagic": true,
         "caps_word": true,
+        "combo": true,
         "console": true,
-        "command": true,
+        "command": false,
         "dynamic_macro": true,
         "encoder_map": true,
         "encoder": true,

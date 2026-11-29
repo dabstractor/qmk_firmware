@@ -1,0 +1,79 @@
+#pragma once
+// Host stand-in for QMK's QMK_KEYBOARD_H — the file is literally named
+// QMK_KEYBOARD_H so `#include QMK_KEYBOARD_H` inside the real keymap sources
+// resolves here under `-I fake`. Only the surface touched by
+// custom_keycodes.h, custom_mod_map.c and per_key_settings.c is provided.
+// Constants mirror quantum/quantum_keycodes.h / quantum/keyboard.h at the
+// keymap's baseline (QMK 0.33.9-162-gc7cbf71356).
+#include <stdbool.h>
+#include <stdint.h>
+
+#define TAPPING_TERM 200
+#define TIMER_DIFF_16(a, b) (uint16_t)((a) - (b)) // platforms/timer.h, verbatim
+
+enum {
+    KC_NO = 0x0000,
+    KC_TRNS = 0x0001,
+    KC_A = 0x04,
+    KC_S = 0x16,
+    KC_ENT = 0x28,
+    KC_ESC = 0x29,
+    KC_BSPC = 0x2A,
+    KC_SPC = 0x2C,
+    KC_LCTL = 0xE0,
+    KC_LSFT = 0xE1,
+    KC_LALT = 0xE2,
+    KC_LGUI = 0xE3,
+    KC_RCTL = 0xE4,
+    KC_RSFT = 0xE5,
+    KC_RALT = 0xE6,
+    KC_RGUI = 0xE7,
+    QK_MOD_TAP = 0x6000,
+    QK_KB_0 = 0x7E00,
+};
+
+#define MOD_BIT(kc) (1 << ((kc) & 0x07))
+#define IS_MODIFIER_KEYCODE(kc) (KC_LCTL <= (kc) && (kc) <= KC_RGUI)
+#define MOD_LCTL MOD_BIT(KC_LCTL)
+#define MOD_LSFT MOD_BIT(KC_LSFT)
+#define MOD_RCTL MOD_BIT(KC_RCTL)
+#define MOD_RSFT MOD_BIT(KC_RSFT)
+#define MOD_RGUI MOD_BIT(KC_RGUI)
+#define MT(mod, kc) (QK_MOD_TAP | (((mod) & 0x1F) << 8) | ((kc) & 0xFF))
+#define RSFT_T(kc) MT(MOD_RSFT, kc)
+#define RCTL_T(kc) MT(MOD_RCTL, kc)
+#define RGUI_T(kc) MT(MOD_RGUI, kc)
+
+// quantum/keyboard.h
+typedef struct {
+    uint8_t col;
+    uint8_t row;
+} keypos_t;
+typedef enum keyevent_type_t { TICK_EVENT = 0, KEY_EVENT = 1, ENCODER_CW_EVENT = 2, ENCODER_CCW_EVENT = 3 } keyevent_type_t;
+typedef struct {
+    keypos_t        key;
+    uint16_t        time;
+    keyevent_type_t type;
+    bool            pressed;
+} keyevent_t;
+// quantum/action.h (keyrecord_t carries `keycode` here because REPEAT_KEY_ENABLE is on)
+typedef struct {
+    bool    interrupted : 1;
+    bool    reserved2 : 1;
+    bool    reserved1 : 1;
+    bool    reserved0 : 1;
+    uint8_t count : 4;
+} tap_t;
+typedef struct {
+    keyevent_t event;
+    tap_t      tap;
+    uint16_t   keycode;
+} keyrecord_t;
+
+// quantum/action.h API used by the machinery — defined in cmt_fakes.h.
+uint16_t timer_read(void);
+void     register_mods(uint8_t mods);
+void     unregister_mods(uint8_t mods);
+uint8_t  get_mods(void);
+void     register_code(uint8_t code);
+void     unregister_code(uint8_t code);

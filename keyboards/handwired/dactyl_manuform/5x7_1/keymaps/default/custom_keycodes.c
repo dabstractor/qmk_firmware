@@ -5,6 +5,7 @@
 #include "keycombo.h"
 #include "utils/mods.c"
 #include "./custom_keycodes.h"
+#include "notifier.h"
 
 extern os_variant_t detected_os;
 
@@ -23,10 +24,23 @@ void toggle_vim(uint16_t keycode, keyrecord_t *record) {
 
 void click_this_spot(uint16_t keycode, keyrecord_t *record) {
     tap_code(MS_LEFT);
+    tap_code(MS_LEFT);
+    tap_code(MS_LEFT);
+    tap_code(MS_LEFT);
     tap_code(MS_UP);
+    tap_code(MS_UP);
+    tap_code(MS_UP);
+    tap_code(MS_UP);
+    register_code(MS_BTN1);
+    tap_code(MS_RGHT);
+    tap_code(MS_RGHT);
+    tap_code(MS_RGHT);
     tap_code(MS_RGHT);
     tap_code(MS_DOWN);
-    tap_code(MS_BTN1);
+    tap_code(MS_DOWN);
+    tap_code(MS_DOWN);
+    tap_code(MS_DOWN);
+    register_code(MS_BTN1);
 }
 
 void mouse_to_corner(uint16_t keycode, keyrecord_t *record) {
@@ -111,7 +125,7 @@ void colon(uint16_t keycode, keyrecord_t *record) {
     combo(KC_LSFT, KC_SCLN);
 }
 
-void chrome_url_bar(uint16_t keycode, keyrecord_t *record) {
+void browser_url_bar(uint16_t keycode, keyrecord_t *record) {
     if (detected_os == OS_MACOS) {
         combo(KC_LGUI, KC_L);
         return;
@@ -314,6 +328,13 @@ void vim_command(uint16_t keycode, keyrecord_t *record) {
 void vlc_start_stop(uint16_t keycode, keyrecord_t *record) {
     send_string(" ");
 }
+
+void browser_move_tab_mod(uint16_t keycode, keyrecord_t *record) {
+    press(KC_F6);
+    press(KC_F6);
+    activate_layer(_NUMPAD);
+}
+
 
 // ---- Leader callback bridges ----------------------------------------------
 // The only leader trampolines that will ever exist: user_data carries the

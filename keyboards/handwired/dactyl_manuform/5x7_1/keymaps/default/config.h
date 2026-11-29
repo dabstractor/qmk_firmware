@@ -63,8 +63,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define POWERSCROLL_DELAY_MS 0
 #define POWERSCROLL_HALT_ON_KEYPRESS
 
-#define IS_COMMAND() (get_mods() == MOD_MASK_ALT)
-
 // VIA runtime keymap editor
 // ---------------------------------------------------------------------------
 // 32 layers because the keymap uses sparse, high-priority indices
