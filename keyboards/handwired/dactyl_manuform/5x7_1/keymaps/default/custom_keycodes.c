@@ -75,17 +75,21 @@ void workspace_right(uint16_t keycode, keyrecord_t *record) {
     combo(KC_LGUI, KC_L);
 }
 
-void to_default_layer(uint16_t keycode, keyrecord_t *record) {
+void clear_all_options(uint16_t keycode, keyrecord_t *record) {
     // Leader SPACE — the escape hatch. Back to the default layer with every
     // intrusive state cleared: Vim mode, every custom tap/hold in flight, every
     // modifier the keyboard is reporting (real, weak, one-shot), Caps Word, and
     // the host's Caps Lock.
-    layer_move(biton32(default_layer_state));
+    to_default_layer(keycode, record);
     disable_vim_mode();
     custom_mod_tap_reset();
     clear_keyboard();
     caps_word_off();
-    if (host_keyboard_led_state().caps_lock) tap_code(KC_CAPS);
+    custom_mod_tap_caps_lock_off();
+}
+
+void to_default_layer(uint16_t keycode, keyrecord_t *record) {
+    layer_move(biton32(default_layer_state));
 }
 
 void toggle_default_layer(int layer) {
@@ -347,7 +351,7 @@ void thumb_enter(uint16_t keycode, keyrecord_t *record) {
 // mode cannot consume it; Caps Word is turned off first.
 void caps_lock_chord(void) {
     caps_word_off();
-    tap_code(KC_CAPS);
+    custom_mod_tap_caps_toggle(); // unshifted, whichever Shift is still held
 }
 
 void browser_move_tab_mod(uint16_t keycode, keyrecord_t *record) {

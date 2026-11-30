@@ -95,11 +95,18 @@ void vim_tab_leader(uint16_t keycode, keyrecord_t *record);
 void vim_command(uint16_t keycode, keyrecord_t *record);
 void vlc_start_stop(uint16_t keycode, keyrecord_t *record);
 void thumb_enter(uint16_t keycode, keyrecord_t *record);
+void clear_all_options(uint16_t keycode, keyrecord_t *record);
 
 // No-arg helper, callable by name from SL_FN/LL_FN like any handler.
 void send_tmux_leader(void);
 // Chord action for CUSTOM_MOD_TAPS rows (.chord = …): both thumb Shifts.
 void caps_lock_chord(void);
+
+// Caps Lock taps from the custom tap/hold machinery (custom_mod_map.c), sent
+// with no Shift in the report. The toggle is what the chord handler wants; the
+// off request does nothing while an earlier tap of ours is still unconfirmed.
+void custom_mod_tap_caps_toggle(void);
+bool custom_mod_tap_caps_lock_off(void);
 
 // ---- Custom tap/hold machinery (custom_mod_map.c) ----------------------------
 // Escape hatch used by to_default_layer(): forget pending taps, release custom holds.

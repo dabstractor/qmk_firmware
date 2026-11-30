@@ -454,50 +454,68 @@ static void test_thumb_shift_chord(void) {
 // ---------------------------------------------------------------------------
 // Touching Shift turns Caps Lock off; leader SPACE is the escape hatch
 // ---------------------------------------------------------------------------
-static void test_shift_touch_turns_caps_lock_off(void) {
-    // Caps Lock on (host LED): a Shift key held past its term turns it off. The
-    // Caps Lock tap goes out with no Shift in the report; the Shift hold survives.
+// A Shift used ALONE turns Caps Lock off, decided at its release, so that
+// Shift + another key (Shift+5 …) leaves Caps Lock on (operator, 2026-11-30).
+static void test_shift_alone_turns_caps_lock_off(void) {
+    // Caps Lock on (host LED): a Shift key held past its term and released
+    // without any other key turns it off. The Caps Lock tap goes out with no
+    // Shift in the report.
     cmt_reset();
     fake_caps_lock = true;
     PRESS(THUMB_ENTER, 10, 2, 0);
     cmt_scan(175);
-    LOG_EQUAL("MOD+0x20", "TAPCODE 0x39");
-    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock == false && fake_mods == 0x20);
+    LOG_EQUAL("MOD+0x20"); // the hold commit itself leaves Caps Lock alone
     RELEASE(THUMB_ENTER, 10, 2, 10);
-    LOG_EQUAL("MOD+0x20", "TAPCODE 0x39", "MOD-0x20");
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x39");
+    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock == false && fake_mods == 0);
     // Already off: nothing is sent.
     cmt_reset();
     PRESS(THUMB_ENTER, 10, 2, 0);
     cmt_scan(175);
-    LOG_EQUAL("MOD+0x20");
-    // Hold-on-press commit: Caps Lock goes off BEFORE the partner key is dispatched.
+    RELEASE(THUMB_ENTER, 10, 2, 10);
+    LOG_EQUAL("MOD+0x20", "MOD-0x20");
+    // Hold-on-press Shift with a letter: shifted letter, Caps Lock untouched.
     cmt_reset();
     fake_caps_lock = true;
     PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
     CHECK(PRESS(KC_A, 1, 1, 50));
-    LOG_EQUAL("MOD+0x02", "TAPCODE 0x39", "KEY 0x0004 down");
-    CHECK(fake_mods == 0x02 && fake_caps_lock == false);
-    // A plain Shift key (any layer) does the same, before QMK registers the Shift.
+    CHECK(RELEASE(KC_A, 1, 1, 60));
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 70);
+    LOG_EQUAL("MOD+0x02", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x02");
+    CHECK(fake_mods == 0 && fake_caps_lock == true);
+    // A plain Shift + a letter does the same; alone, it turns Caps Lock off at
+    // its release, before QMK's own unregister.
     cmt_reset();
     fake_caps_lock = true;
     CHECK(PRESS(KC_LSFT, 0, 0, 0));
-    LOG_EQUAL("TAPCODE 0x39", "KEY 0x00E1 down");
-    CHECK(fake_mods == 0x02 && cmt_mods_at_tapcode == 0);
+    CHECK(PRESS(KC_A, 1, 1, 10));
+    CHECK(RELEASE(KC_A, 1, 1, 20));
+    CHECK(RELEASE(KC_LSFT, 0, 0, 30));
+    LOG_EQUAL("KEY 0x00E1 down", "KEY 0x0004 down", "KEY 0x0004 up", "KEY 0x00E1 up");
+    CHECK(fake_mods == 0 && fake_caps_lock == true);
+    cmt_log_clear();
+    CHECK(PRESS(KC_LSFT, 0, 0, 40));
+    CHECK(RELEASE(KC_LSFT, 0, 0, 50));
+    LOG_EQUAL("KEY 0x00E1 down", "TAPCODE 0x39", "KEY 0x00E1 up");
+    CHECK(fake_mods == 0 && cmt_mods_at_tapcode == 0 && fake_caps_lock == false);
     // Non-Shift holds never touch Caps Lock.
     cmt_reset();
     fake_caps_lock = true;
     PRESS(TMUX_LAST_SESSION, 8, 3, 0);
     cmt_scan(200);
-    LOG_EQUAL("MOD+0x40");
+    RELEASE(TMUX_LAST_SESSION, 8, 3, 10);
+    LOG_EQUAL("MOD+0x40", "MOD-0x40");
     CHECK(fake_caps_lock == true);
-    // The chord is the one Shift interaction that toggles — through its handler,
-    // never through this rule (which only runs at a hold commit).
+    // The chord is the one Shift interaction that toggles — through its handler.
     cmt_reset();
     fake_caps_lock = true;
     PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
     PRESS(THUMB_ENTER, 10, 2, 60);
     LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
     CHECK(fake_caps_lock == true); // the stub handler leaves the LED alone; the real one toggles it
+    RELEASE(THUMB_ENTER, 10, 2, 70);
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 80); // chorded keys are not a Shift use
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
 }
 
 static void test_reset_is_the_escape_hatch(void) {
@@ -535,7 +553,7 @@ int main(void) {
     test_exact_timeout_boundary();
     test_scan_glue_and_encoder_passthrough();
     test_thumb_shift_chord();
-    test_shift_touch_turns_caps_lock_off();
+    test_shift_alone_turns_caps_lock_off();
     test_reset_is_the_escape_hatch();
     return cmt_report("custom_mod_tap (keymap bindings)");
 }

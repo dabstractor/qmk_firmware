@@ -27,6 +27,8 @@ static void cmt_reset(void) {
     fake_caps_lock       = false;
     fake_defer_led       = false;
     cmt_mods_at_tapcode  = 0;
+    cmt_caps_known       = false;
+    cmt_shift_alone      = 0;
 }
 
 // One physical key event through the dispatcher. When the dispatcher lets the

@@ -5,48 +5,51 @@
 // These are the real, optimized functions. Making them static inline
 // allows the compiler to eliminate the function call overhead entirely.
 
+// Register a combo's modifiers and return the bits that were NOT already
+// held. Only those are released again after the key tap: a modifier the
+// user (or the custom tap/hold machinery) is holding independently stays
+// live, so the host never sees a transient release in the middle of a
+// shortcut (e.g. Ctrl down + a `ctrl_c` key).
+static inline uint8_t combo_mods_in(uint8_t mods) {
+    uint8_t fresh = mods & (uint8_t)~get_mods();
+    if (fresh) register_mods(fresh);
+    return fresh;
+}
+
+static inline void combo_mods_out(uint8_t fresh) {
+    if (fresh) unregister_mods(fresh);
+}
+
 // Handles 1 modifier + key
 static inline void combo_impl_2(uint16_t mod1, uint16_t key) {
-    register_code(mod1);
+    uint8_t fresh = combo_mods_in(MOD_BIT(mod1));
     register_code(key);
     unregister_code(key);
-    unregister_code(mod1);
+    combo_mods_out(fresh);
 }
 
 // Handles 2 modifiers + key
 static inline void combo_impl_3(uint16_t mod1, uint16_t mod2, uint16_t key) {
-    register_code(mod1);
-    register_code(mod2);
+    uint8_t fresh = combo_mods_in(MOD_BIT(mod1) | MOD_BIT(mod2));
     register_code(key);
     unregister_code(key);
-    unregister_code(mod2);
-    unregister_code(mod1);
+    combo_mods_out(fresh);
 }
 
 // Handles 3 modifiers + key
 static inline void combo_impl_4(uint16_t mod1, uint16_t mod2, uint16_t mod3, uint16_t key) {
-    register_code(mod1);
-    register_code(mod2);
-    register_code(mod3);
+    uint8_t fresh = combo_mods_in(MOD_BIT(mod1) | MOD_BIT(mod2) | MOD_BIT(mod3));
     register_code(key);
     unregister_code(key);
-    unregister_code(mod3);
-    unregister_code(mod2);
-    unregister_code(mod1);
+    combo_mods_out(fresh);
 }
 
 // Handles 4 modifiers + key
 static inline void combo_impl_5(uint16_t mod1, uint16_t mod2, uint16_t mod3, uint16_t mod4, uint16_t key) {
-    register_code(mod1);
-    register_code(mod2);
-    register_code(mod3);
-    register_code(mod4);
+    uint8_t fresh = combo_mods_in(MOD_BIT(mod1) | MOD_BIT(mod2) | MOD_BIT(mod3) | MOD_BIT(mod4));
     register_code(key);
     unregister_code(key);
-    unregister_code(mod4);
-    unregister_code(mod3);
-    unregister_code(mod2);
-    unregister_code(mod1);
+    combo_mods_out(fresh);
 }
 
 /* --- Macro Magic for Developer Experience --- */

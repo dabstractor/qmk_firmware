@@ -188,6 +188,7 @@ typedef struct {
     uint8_t                 hold;    // cmt_hold_t: why a HELD slot is held
     bool                    interrupted; // another press or host mouse activity since press
     bool                    owns_mod;    // this slot holds a reference on its modifier bit
+    bool                    accompanied; // a real key (not a modifier) was used while it was down
 } cmt_slot_t;
 
 static cmt_slot_t cmt_slots[CUSTOM_MOD_TAP_SLOTS];
@@ -267,12 +268,47 @@ static void cmt_restore_owned_mods(void) {
     if (missing) register_mods(missing);
 }
 
-// Touching Shift turns Caps Lock off. Mask real/weak Shift in the report
-// and stage one-shot mods again after the internal tap, which is not supposed
-// to consume them. This keymap has no speculative or key-override Shift.
-static bool cmt_caps_lock_off(void) {
-    if (!host_keyboard_led_state().caps_lock) return false;
-    uint8_t shift = get_mods() & MOD_MASK_SHIFT;
+// ---- Caps Lock (operator rule, revised 2026-11-30) ----------------------------
+// Shift used WITH another real key (Shift+5, Shift+click…) must not disturb
+// Caps Lock. A Shift used ALONE — held and released with no other real key in
+// between — turns Caps Lock off. The decision therefore belongs to the Shift's
+// release: plain Shift keys (tracked per real-mod bit) and held custom Shift
+// bindings (per slot) remember whether anything real happened while they were
+// down. Taps of custom keys, chord handlers and host mouse activity are real;
+// modifier presses are not.
+#define CMT_CAPS_SETTLE_MS 150
+static bool     cmt_caps_known; // our last tap still says what the host state is…
+static bool     cmt_caps_on;   // …until the LED agrees, or this long after it (then the LED wins)
+static uint32_t cmt_caps_tapped_at;
+static uint8_t  cmt_shift_alone; // plain Shift bits (real-mod mask) down with nothing real since
+
+// Any real key activity: no Shift currently down was used alone.
+static void cmt_accompany(void) {
+    cmt_shift_alone = 0;
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) cmt_slots[i].accompanied = true;
+}
+
+// What we believe the host's Caps Lock state is: our own last toggle while the
+// LED has not confirmed it, the LED otherwise. An unconfirmed belief expires
+// after CMT_CAPS_SETTLE_MS so a lost tap is retried, never believed forever.
+static bool cmt_caps_is_on(void) {
+    bool led = host_keyboard_led_state().caps_lock;
+    if (cmt_caps_known && (led == cmt_caps_on || timer_read32() - cmt_caps_tapped_at >= CMT_CAPS_SETTLE_MS)) cmt_caps_known = false;
+    return cmt_caps_known ? cmt_caps_on : led;
+}
+
+static void cmt_caps_believe(bool on, uint32_t now) {
+    cmt_caps_known     = true;
+    cmt_caps_on        = on;
+    cmt_caps_tapped_at = now;
+}
+
+// Tap Caps Lock with every reported Shift bit (real and weak) removed and
+// queued one-shot mods staged again afterwards — the internal tap is not
+// supposed to consume them or produce Shift+Caps. This keymap has no
+// speculative or key-override Shift.
+static void cmt_caps_send(void) {
+    uint8_t shift      = get_mods() & MOD_MASK_SHIFT;
     uint8_t weak_shift = get_weak_mods() & MOD_MASK_SHIFT;
 #ifndef NO_ACTION_ONESHOT
     uint8_t oneshot = get_oneshot_mods();
@@ -292,7 +328,28 @@ static bool cmt_caps_lock_off(void) {
 #ifndef NO_ACTION_ONESHOT
     if (oneshot) add_oneshot_mods(oneshot);
 #endif
+}
+
+// Caps Lock off. Nothing is sent when we believe it is already off — the
+// tap of a moment ago, LED or not — so two Shifts released in succession
+// never toggle it back on.
+static bool cmt_caps_lock_off(void) {
+    if (!cmt_caps_is_on()) return false;
+    cmt_caps_send();
+    cmt_caps_believe(false, timer_read32());
     return true;
+}
+
+// A Caps Lock toggle the keymap itself sends (chord handler): always sent.
+void custom_mod_tap_caps_toggle(void) {
+    bool was = cmt_caps_is_on();
+    cmt_caps_send();
+    cmt_caps_believe(!was, timer_read32());
+}
+
+// Caps Lock off for any other keymap path (leader SPACE reset).
+bool custom_mod_tap_caps_lock_off(void) {
+    return cmt_caps_lock_off();
 }
 
 // ---- Time --------------------------------------------------------------------
@@ -313,15 +370,10 @@ static bool cmt_timed_out(const cmt_slot_t *slot, uint32_t now) {
 
 // ---- Settlement --------------------------------------------------------------
 
-static bool cmt_commit_hold(cmt_slot_t *slot, cmt_hold_t why, bool caps_off_sent) {
+static void cmt_commit_hold(cmt_slot_t *slot, cmt_hold_t why) {
     slot->state = CMT_HELD;
     slot->hold  = why;
-    // Don't send two toggles for one event (e.g. a plain Shift press that also
-    // commits a thumb Shift hold). The host may not have updated its LED yet.
-    // Only act at hold commit, never on the undecided press of a chord half.
-    if (!caps_off_sent && (cmt_mod_bit(slot->binding) & MOD_MASK_SHIFT)) caps_off_sent = cmt_caps_lock_off();
     cmt_mod_acquire(slot);
-    return caps_off_sent;
 }
 
 static void cmt_call_tap(const custom_mod_tap_t *binding, keyrecord_t *release) {
@@ -335,6 +387,7 @@ static void cmt_run_tap(cmt_slot_t *slot, cmt_state_t after, keyrecord_t *releas
     const custom_mod_tap_t *binding = slot->binding;
     cmt_mod_release(slot); // before the callback: nothing of ours leaks into the tap
     slot->state = after;   // settled before the callback runs; re-entrancy sees a consistent table
+    cmt_accompany();        // a tap sends real keys: no Shift down was used alone
     cmt_call_tap(binding, release);
 }
 
@@ -353,22 +406,22 @@ static keyrecord_t cmt_early_release(const cmt_slot_t *slot, uint16_t now) {
 // out instead settles as a tap immediately before the partner, unless the
 // partner arrives past the deadline, which is a hold. Mouse activity holds
 // regardless of the opt-out. Every pending key is marked interrupted, which
-// is what cancels a later retro tap.
-static bool cmt_other_press(uint32_t now, cmt_hold_t why) {
-    bool caps_off_sent = false;
+// is what cancels a later retro tap. `real`: a real key (or mouse activity),
+// which also counts for the Caps Lock rule.
+static void cmt_other_press(uint32_t now, cmt_hold_t why, bool real) {
+    if (real) cmt_accompany();
     for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
         cmt_slot_t *slot = &cmt_slots[i];
         if (slot->state == CMT_FREE || slot->state == CMT_TAPPED || slot->state == CMT_CHORDED) continue;
         slot->interrupted = true; // also for a hold the scan already committed: it is no longer isolated
         if (slot->state == CMT_HELD) continue;
         if (why == CMT_HOLD_MOUSE || cmt_hold_on_press(slot->binding, &slot->press) || cmt_timed_out(slot, now)) {
-            caps_off_sent = cmt_commit_hold(slot, why, caps_off_sent);
+            cmt_commit_hold(slot, why);
         } else {
             keyrecord_t release = cmt_early_release(slot, now);
             cmt_run_tap(slot, CMT_TAPPED, &release);
         }
     }
-    return caps_off_sent;
 }
 
 static cmt_slot_t *cmt_slot_at(keyevent_t event) {
@@ -437,7 +490,8 @@ static bool cmt_try_chord(const custom_mod_tap_t *binding, keyrecord_t *record, 
         slot->binding = binding;
         slot->state   = CMT_CHORDED; // no modifier, no tap: only the release is owed
     }
-    cmt_other_press(now, CMT_HOLD_OTHER_PRESS); // any slots outside the chord
+    cmt_other_press(now, CMT_HOLD_OTHER_PRESS, false); // any slots outside the chord
+    cmt_accompany();                                  // the chord is real key activity
     owner->settings.chord();
     cmt_restore_owned_mods();
     return true;
@@ -449,7 +503,7 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
     if (cmt_try_chord(binding, record, now)) return;
 
     // This press interrupts every key already pending (legacy ordering).
-    cmt_other_press(now, CMT_HOLD_OTHER_PRESS);
+    cmt_other_press(now, CMT_HOLD_OTHER_PRESS, false);
 
     cmt_slot_t *slot = cmt_free_slot();
     if (!slot) {
@@ -459,6 +513,7 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
         // ignored. No stale callback, no unowned bit.
         keyrecord_t release = *record;
         release.event.pressed = false;
+        cmt_accompany();
         cmt_call_tap(binding, &release);
         return;
     }
@@ -478,11 +533,13 @@ static void cmt_settle_held(cmt_slot_t *slot, keyrecord_t *release) {
     // Isolated retro: the term passed with no other press or mouse activity,
     // and this is the physical release — tap once, after the modifier is gone.
     if (slot->hold == CMT_HOLD_TIMEOUT && !slot->interrupted && cmt_retro(slot->binding, release)) {
-        cmt_run_tap(slot, CMT_FREE, release);
+        cmt_run_tap(slot, CMT_FREE, release); // a tap, not a Shift use
         return;
     }
     cmt_mod_release(slot);
     slot->state = CMT_FREE;
+    // A held custom Shift released without any real key: Caps Lock off.
+    if (!slot->accompanied && (cmt_mod_bit(slot->binding) & MOD_MASK_SHIFT)) cmt_caps_lock_off();
 }
 
 static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
@@ -493,7 +550,7 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
                 return;
             }
             // The deadline passed without a scan in between: still a hold.
-            cmt_commit_hold(slot, CMT_HOLD_TIMEOUT, false);
+            cmt_commit_hold(slot, CMT_HOLD_TIMEOUT);
             cmt_settle_held(slot, record);
             return;
         case CMT_HELD:
@@ -518,11 +575,10 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
 // registered here only if it is not already live (lazy keys).
 void custom_mod_tap_task(void) {
     uint32_t now = timer_read32();
-    bool caps_off_sent = false;
     for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
         cmt_slot_t *slot = &cmt_slots[i];
         if (slot->state == CMT_PENDING && cmt_timed_out(slot, now)) {
-            caps_off_sent = cmt_commit_hold(slot, CMT_HOLD_TIMEOUT, caps_off_sent);
+            cmt_commit_hold(slot, CMT_HOLD_TIMEOUT);
         }
     }
 }
@@ -530,7 +586,7 @@ void custom_mod_tap_task(void) {
 // Host mouse activity: pending keys become holds (an explicit force-hold, not a
 // synthetic keypress). Mouse reports cannot be revised retroactively.
 void custom_mod_tap_force_holds(void) {
-    cmt_other_press(timer_read32(), CMT_HOLD_MOUSE);
+    cmt_other_press(timer_read32(), CMT_HOLD_MOUSE, true);
 }
 
 // Escape hatch (leader SPACE, to_default_layer): forget every pending tap and
@@ -546,6 +602,7 @@ void custom_mod_tap_reset(void) {
     }
     memset(cmt_mod_refs, 0, sizeof cmt_mod_refs);
     cmt_physical_mods = 0;
+    cmt_shift_alone   = 0;
     for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
         for (uint8_t col = 0; col < MATRIX_COLS; col++) {
             if (cmt_down[row][col] != CMT_RELEASE_OWED) cmt_down[row][col] = 0;
@@ -574,15 +631,17 @@ bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
             cmt_press(binding, record, now);
             return false;
         }
-        bool caps_off_sent = cmt_other_press(now, CMT_HOLD_OTHER_PRESS);
         uint16_t mapped = keycode_config(keycode); // action_for_keycode() applies the same remap
+        cmt_other_press(now, CMT_HOLD_OTHER_PRESS, !IS_MODIFIER_KEYCODE(mapped));
         if (IS_MODIFIER_KEYCODE(mapped)) {
             uint8_t bit = MOD_BIT(mapped);
-            if (!caps_off_sent && (bit & MOD_MASK_SHIFT)) cmt_caps_lock_off();
+            if (bit & MOD_MASK_SHIFT) cmt_shift_alone |= bit; // alone, until something real happens
             if (down) {
                 *down = mapped;
                 cmt_physical_mods |= bit; // QMK normally registers this after we return true
             }
+        } else if (mapped == KC_CAPS) {
+            cmt_caps_believe(!cmt_caps_is_on(), now); // the host toggles Caps Lock once QMK dispatches this
         }
         return true;
     }
@@ -597,19 +656,38 @@ bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
     uint16_t mapped = keycode_config(keycode);
     if (IS_MODIFIER_KEYCODE(pressed_as)) {
         uint8_t bit = MOD_BIT(pressed_as);
+        bool   alone = (cmt_shift_alone & bit) != 0; // a plain Shift used with nothing real
+        cmt_shift_alone &= ~bit;
         if (!cmt_physical_mod_down(pressed_as)) cmt_physical_mods &= ~bit;
-        if ((cmt_physical_mods & bit) || cmt_bit_held_by_custom(bit)) return false;
-        if (pressed_as != mapped) {
+        bool pass = !(cmt_physical_mods & bit) && !cmt_bit_held_by_custom(bit);
+        if (pass && pressed_as != mapped) {
             unregister_mods(bit); // downstream has a different release keycode
-            return false;
+            pass = false;
         }
-        return true;
+        if (alone) cmt_caps_lock_off();
+        return pass;
     }
     if (IS_MODIFIER_KEYCODE(mapped)) {
         uint8_t bit = MOD_BIT(mapped);
         if ((cmt_physical_mods & bit) || cmt_bit_held_by_custom(bit)) return false;
     }
     return !custom_mod_tap_lookup(keycode); // stale custom releases are inert
+}
+
+// Early integration point (keymap.c calls it right after powerscroll_halt_check(),
+// before the keymap's own vetoes). Releases owned here are settled before any
+// other handler can veto them: an owned modifier must never depend on another
+// handler's return value. Presses are never handled here — a real key press is
+// only noted for the Caps Lock rule, because the keymap may consume it before
+// custom_mod_tap_process() sees it. A custom tap/hold key counts only once it
+// taps (the dispatcher does that), never at its undecided press. Returns true
+// when the event is owned.
+bool custom_mod_tap_process_early(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed) {
+        if (record->event.type != TICK_EVENT && !IS_MODIFIER_KEYCODE(keycode_config(keycode)) && !custom_mod_tap_lookup(keycode)) cmt_accompany();
+        return false;
+    }
+    return !custom_mod_tap_process(keycode, record);
 }
 
 // runs every clock cycle

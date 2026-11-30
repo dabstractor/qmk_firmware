@@ -444,7 +444,7 @@ DEFINE_ENCODER_PAIRS({ });
 // ============================================================================
 
 LEADER_GLOBAL(
-    L_FN((KC_SPC), to_default_layer),
+    L_FN((KC_SPC), clear_all_options),
 
     // Usernames, passwords, paths
     L_STR((KC_U), USERNAME1),
@@ -535,6 +535,14 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     // KC_BSPC/KC_SPC) when powerscroll isn't engaged.
     powerscroll_halt_check(keycode, record);
 
+    // Custom tap/hold machinery, integration point 1 of 2 (early): a release it
+    // owns is settled here, before the keymap's vetoes below can hide it — a
+    // held custom modifier must never depend on another handler's return
+    // value. It never handles presses; it only notes a real key press for the
+    // "Shift used alone turns Caps Lock off" rule, since this keymap may
+    // consume the press before point 2.
+    if (custom_mod_tap_process_early(keycode, record)) return false;
+
     if (!process_vim_mode(keycode, record)) return false;
 
     // Single integration point: powerscroll handler
@@ -553,6 +561,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     // defaults — e.g. caps_word_press_user() returning false turned caps word
     // OFF on the press-half of a CAPS_WORD_TOGGLE tap, so the release-half toggle
     // re-enabled it and the key could never turn caps word off.
+    //
+    // Custom tap/hold machinery, integration point 2 of 2 (late): presses (and
+    // anything point 1 left unowned). Adding a tap/hold key needs no change
+    // here — declare it in CUSTOM_MOD_TAPS above.
     if (!custom_mod_tap_process(keycode, record)) {
         // Mod-tap machinery owns this event: the press of a CUSTOM_MOD_TAPS
         // key, its release when it resolved to hold-instead-of-tap, and the
