@@ -20,6 +20,7 @@ enum {
     KC_ESC = 0x29,
     KC_BSPC = 0x2A,
     KC_SPC = 0x2C,
+    KC_CAPS = 0x39,
     KC_LCTL = 0xE0,
     KC_LSFT = 0xE1,
     KC_LALT = 0xE2,
@@ -28,17 +29,19 @@ enum {
     KC_RSFT = 0xE5,
     KC_RALT = 0xE6,
     KC_RGUI = 0xE7,
-    QK_MOD_TAP = 0x6000,
+    QK_MOD_TAP = 0x2000,
     QK_KB_0 = 0x7E00,
 };
 
-#define MOD_BIT(kc) (1 << ((kc) & 0x07))
+#define MOD_BIT(kc) (1 << ((kc) & 0x07))              // HID modifier bits (register_mods)
 #define IS_MODIFIER_KEYCODE(kc) (KC_LCTL <= (kc) && (kc) <= KC_RGUI)
-#define MOD_LCTL MOD_BIT(KC_LCTL)
-#define MOD_LSFT MOD_BIT(KC_LSFT)
-#define MOD_RCTL MOD_BIT(KC_RCTL)
-#define MOD_RSFT MOD_BIT(KC_RSFT)
-#define MOD_RGUI MOD_BIT(KC_RGUI)
+// quantum/modifiers.h: the MOD_* names used by MT()/RSFT_T() are a different
+// encoding (right-hand flag 0x10 inside the 5-bit field).
+#define MOD_LCTL 0x01
+#define MOD_LSFT 0x02
+#define MOD_RCTL 0x11
+#define MOD_RSFT 0x12
+#define MOD_RGUI 0x18
 #define MT(mod, kc) (QK_MOD_TAP | (((mod) & 0x1F) << 8) | ((kc) & 0xFF))
 #define RSFT_T(kc) MT(MOD_RSFT, kc)
 #define RCTL_T(kc) MT(MOD_RCTL, kc)
@@ -75,5 +78,13 @@ uint16_t timer_read(void);
 void     register_mods(uint8_t mods);
 void     unregister_mods(uint8_t mods);
 uint8_t  get_mods(void);
+#define MOD_MASK_SHIFT (MOD_BIT(KC_LSFT) | MOD_BIT(KC_RSFT))
+// host.h / action.h
+typedef struct { bool num_lock; bool caps_lock; bool scroll_lock; } led_t;
+led_t    host_keyboard_led_state(void);
+void     tap_code(uint8_t code);
+void     del_mods(uint8_t mods);
+void     add_mods(uint8_t mods);
+void     send_keyboard_report(void);
 void     register_code(uint8_t code);
 void     unregister_code(uint8_t code);

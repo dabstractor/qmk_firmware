@@ -17,6 +17,10 @@ static void cmt_reset(void) {
     cmt_last_tap_keycode = 0;
     cmt_tap_count        = 0;
     cmt_mods_at_tap      = 0;
+    cmt_chord_count      = 0;
+    cmt_mods_at_chord    = 0;
+    fake_caps_lock       = false;
+    cmt_mods_at_tapcode  = 0;
 }
 
 // One physical key event through the dispatcher. When the dispatcher lets the

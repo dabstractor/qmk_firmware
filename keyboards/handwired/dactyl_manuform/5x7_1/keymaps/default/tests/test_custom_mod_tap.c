@@ -17,6 +17,13 @@
 #define CMT_TEST_STUB_ROW(...) CMT_TEST_STUB_N(__VA_ARGS__, CMT_TEST_STUB_4, CMT_TEST_STUB_3, )(__VA_ARGS__)
 CUSTOM_MOD_TAPS(CMT_TEST_STUB_ROW)
 
+// Chord action stand-in (the real handler toggles Caps Lock; this records).
+void caps_lock_chord(void) {
+    cmt_mods_at_chord = get_mods();
+    cmt_chord_count++;
+    cmt_logf("CHORD:caps_lock_chord");
+}
+
 // ---- other firmware glue the machinery calls from matrix_scan_user
 static int powerscroll_scans;
 static int vim_lazy_checks;
@@ -37,19 +44,19 @@ void check_vim_lazy_insert(void) {
 // Section 1: the declaration table IS the legacy registration
 // ---------------------------------------------------------------------------
 static void test_table_matches_legacy_registration(void) {
-    CHECK(CMT_COUNT == 17);
+    CHECK(CMT_COUNT == 18);
     for (size_t i = 0; i < CMT_COUNT; i++) {
         const custom_mod_tap_t *b = &CUSTOM_MOD_TAP_TABLE[i];
-        CHECK(b->settings.term == 0); // inherits base TAPPING_TERM
+        CHECK(b->settings.term == 0 || b->keycode == THUMB_ENTER); // inherits base TAPPING_TERM
         CHECK(b->settings.hold_on_press.value == 0); // inherits ON
         CHECK(b->settings.retro.value == 0); // inherits OFF
         bool ctrl_or_shift = (MOD_BIT(b->mod) & (LCTL | LSFT | 0x10 | 0x20)) != 0;
         CHECK(cmt_eager(b, NULL) == ctrl_or_shift); // Ctrl/Shift eager, GUI/Alt lazy
-        CHECK(cmt_term(b, NULL) == TAPPING_TERM);
+        CHECK(cmt_term(b, NULL) == (b->keycode == THUMB_ENTER ? TAPPING_TERM - 25 : TAPPING_TERM));
         CHECK(cmt_hold_on_press(b, NULL) == true);
         CHECK(cmt_retro(b, NULL) == false);
         CHECK(custom_mod_tap_lookup(b->keycode) == b);
-        CHECK(custom_mod_tap_term(b->keycode) == TAPPING_TERM);
+        CHECK(custom_mod_tap_term(b->keycode) == (b->keycode == THUMB_ENTER ? TAPPING_TERM - 25 : TAPPING_TERM));
     }
     // The three right-thumb targets: name, hold modifier, tap handler.
     const custom_mod_tap_t *vim = custom_mod_tap_lookup(VIM_COMMAND);
@@ -58,6 +65,15 @@ static void test_table_matches_legacy_registration(void) {
     CHECK(tab && tab->mod == KC_RALT && tab->tap == tab_extract_combine);
     const custom_mod_tap_t *tmux = custom_mod_tap_lookup(TMUX_LAST_SESSION);
     CHECK(tmux && tmux->mod == KC_RALT && tmux->tap == tmux_win_prev);
+    // The chord is declared once, on the Caps Word row; its partner is a binding.
+    const custom_mod_tap_t *cw = custom_mod_tap_lookup(CAPS_WORD_TOGGLE);
+    CHECK(cw && cw->settings.chord_with == THUMB_ENTER && cw->settings.chord == caps_lock_chord && cw->settings.chord_term == 90);
+    const custom_mod_tap_t *se = custom_mod_tap_lookup(THUMB_ENTER);
+    CHECK(se && se->mod == KC_RSFT && se->tap == thumb_enter);
+    CHECK(se->settings.chord_with == 0 && se->settings.chord == NULL); // the partner row repeats nothing
+    for (size_t i = 0; i < CMT_COUNT; i++) {
+        if (CUSTOM_MOD_TAP_TABLE[i].keycode != CAPS_WORD_TOGGLE) CHECK(CUSTOM_MOD_TAP_TABLE[i].settings.chord == NULL);
+    }
     // Plain custom keys stay plain; ordinary keys are not custom mod-taps.
     CHECK(custom_mod_tap_lookup(DBL_SPACE) == NULL);
     CHECK(custom_mod_tap_lookup(TOGGLE_VIM) == NULL);
@@ -72,22 +88,23 @@ static void test_native_settings_unchanged(void) {
     const uint16_t ent = RSFT_T(KC_ENT), spc = RCTL_T(KC_SPC), bspc = RGUI_T(KC_BSPC);
     const uint16_t other = MT(MOD_LCTL, KC_A);
     // Encodings as quantum_keycodes.h computes them (MT keeps 5 mod bits).
-    CHECK(ent == 0x6028 && spc == 0x702C && bspc == 0x602A);
-    CHECK(get_tapping_term(ent, &rec) == TAPPING_TERM - 25);
+    CHECK(ent == 0x3228 && spc == 0x312C && bspc == 0x382A); // as the firmware encodes them
+    CHECK(get_tapping_term(ent, &rec) == TAPPING_TERM); // Shift/Enter is no longer a native key: QMK default
+    CHECK(get_tapping_term(THUMB_ENTER, &rec) == TAPPING_TERM - 25); // its custom term reaches QMK's callback
     CHECK(get_tapping_term(spc, &rec) == TAPPING_TERM + 150);
     CHECK(get_tapping_term(bspc, &rec) == TAPPING_TERM + 150);
     CHECK(get_tapping_term(other, &rec) == TAPPING_TERM);
     CHECK(get_tapping_term(KC_A, &rec) == TAPPING_TERM);
     CHECK(get_tapping_term(VIM_COMMAND, &rec) == TAPPING_TERM); // one effective value
     CHECK(get_tapping_term(VIM_COMMAND, NULL) == TAPPING_TERM);
-    CHECK(get_hold_on_other_key_press(ent, &rec) == true);
+    CHECK(get_hold_on_other_key_press(ent, &rec) == false);
     CHECK(get_hold_on_other_key_press(spc, &rec) == false);
     CHECK(get_hold_on_other_key_press(bspc, &rec) == false);
     CHECK(get_hold_on_other_key_press(other, &rec) == false);
-    CHECK(get_permissive_hold(ent, &rec) == true);
+    CHECK(get_permissive_hold(ent, &rec) == false);
     CHECK(get_permissive_hold(spc, &rec) == false && get_permissive_hold(bspc, &rec) == false && get_permissive_hold(other, &rec) == false);
     CHECK(get_retro_tapping(ent, &rec) == false && get_retro_tapping(spc, &rec) == false && get_retro_tapping(other, &rec) == false);
-    CHECK(get_speculative_hold(ent, &rec) == true && get_speculative_hold(spc, &rec) == true);
+    CHECK(get_speculative_hold(ent, &rec) == false && get_speculative_hold(spc, &rec) == true);
     CHECK(get_speculative_hold(bspc, &rec) == false && get_speculative_hold(other, &rec) == false);
 }
 
@@ -345,6 +362,160 @@ static void test_scan_glue_and_encoder_passthrough(void) {
     CHECK(cmt_tap_count == 0 && fake_mods == 0);
 }
 
+
+// ---------------------------------------------------------------------------
+// Both thumb Shifts: the chord
+// ---------------------------------------------------------------------------
+static void test_thumb_shift_chord(void) {
+    const uint8_t LSFT_ = 0x02, RSFT_ = 0x20;
+    // Left first, right 60 ms later: the chord fires once, the left key's eager
+    // Shift is removed BEFORE the chord runs, the right key never registers
+    // Shift, both releases are consumed silently. No tap, no hold.
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    LOG_EQUAL("MOD+0x02");
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 60));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
+    CHECK(cmt_mods_at_chord == 0 && fake_mods == 0 && cmt_chord_count == 1);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 120));
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 180));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
+    CHECK(cmt_tap_count == 0 && cmt_chord_count == 1 && fake_mods == 0);
+    // Right first, left 40 ms later; release in either order.
+    cmt_reset();
+    PRESS(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 40));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "CHORD:caps_lock_chord");
+    CHECK(cmt_mods_at_chord == 0);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 100));
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 150));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "CHORD:caps_lock_chord");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+    // Window boundary: exactly chord_term is a chord; one ms more is not (then
+    // the second press commits the first to a hold, as any partner would).
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 90));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    PRESS(THUMB_ENTER, 10, 2, 91);
+    LOG_EQUAL("MOD+0x02", "MOD+0x20");
+    CHECK(cmt_chord_count == 0 && fake_mods == (LSFT_ | RSFT_));
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 150);
+    RELEASE(THUMB_ENTER, 10, 2, 280); // past ITS term (pressed at 91): a Shift hold, not a tap
+    LOG_EQUAL("MOD+0x02", "MOD+0x20", "MOD-0x02", "MOD-0x20");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+    // Roll: the first key was already released (tapped) when the second goes down.
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 50);
+    PRESS(THUMB_ENTER, 10, 2, 80);
+    RELEASE(THUMB_ENTER, 10, 2, 130);
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAP:activate_caps_word_toggle", "MOD+0x20", "MOD-0x20", "TAP:thumb_enter");
+    CHECK(cmt_chord_count == 0 && cmt_tap_count == 2 && fake_mods == 0);
+    // First key already timed out into a hold: not pending, so no chord.
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    cmt_scan(200);
+    PRESS(THUMB_ENTER, 10, 2, 0);
+    LOG_EQUAL("MOD+0x02", "MOD+0x20");
+    CHECK(cmt_chord_count == 0);
+    RELEASE(THUMB_ENTER, 10, 2, 200); // held past its own term: a Shift hold, not a tap
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 210);
+    LOG_EQUAL("MOD+0x02", "MOD+0x20", "MOD-0x20", "MOD-0x02");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+    // Host mouse activity between the two presses: the first is already a hold.
+    cmt_reset();
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    notifier_on_mouse_activity(0);
+    PRESS(THUMB_ENTER, 10, 2, 30);
+    LOG_EQUAL("MOD+0x02", "MOD+0x20");
+    CHECK(cmt_chord_count == 0);
+    RELEASE(THUMB_ENTER, 10, 2, 230); // pressed at 30: past its term
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 240);
+    CHECK(fake_mods == 0 && cmt_tap_count == 0);
+    // A third pending key is handled normally: the second thumb press commits it
+    // (hold on other press), then the chord still fires for the two Shifts.
+    cmt_reset();
+    PRESS(TMUX_LAST_SESSION, 8, 3, 0);
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 20);
+    LOG_EQUAL("MOD+0x40", "MOD+0x02");
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 60));
+    LOG_EQUAL("MOD+0x40", "MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
+    CHECK(fake_mods == 0x40);
+    RELEASE(THUMB_ENTER, 10, 2, 100);
+    RELEASE(CAPS_WORD_TOGGLE, 4, 4, 110);
+    RELEASE(TMUX_LAST_SESSION, 8, 3, 120);
+    CHECK(fake_mods == 0 && cmt_chord_count == 1);
+}
+
+
+// ---------------------------------------------------------------------------
+// Touching Shift turns Caps Lock off; leader SPACE is the escape hatch
+// ---------------------------------------------------------------------------
+static void test_shift_touch_turns_caps_lock_off(void) {
+    // Caps Lock on (host LED): a Shift key held past its term turns it off. The
+    // Caps Lock tap goes out with no Shift in the report; the Shift hold survives.
+    cmt_reset();
+    fake_caps_lock = true;
+    PRESS(THUMB_ENTER, 10, 2, 0);
+    cmt_scan(175);
+    LOG_EQUAL("MOD+0x20", "TAPCODE 0x39");
+    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock == false && fake_mods == 0x20);
+    RELEASE(THUMB_ENTER, 10, 2, 10);
+    LOG_EQUAL("MOD+0x20", "TAPCODE 0x39", "MOD-0x20");
+    // Already off: nothing is sent.
+    cmt_reset();
+    PRESS(THUMB_ENTER, 10, 2, 0);
+    cmt_scan(175);
+    LOG_EQUAL("MOD+0x20");
+    // Hold-on-press commit: Caps Lock goes off BEFORE the partner key is dispatched.
+    cmt_reset();
+    fake_caps_lock = true;
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(PRESS(KC_A, 1, 1, 50));
+    LOG_EQUAL("MOD+0x02", "TAPCODE 0x39", "KEY 0x0004 down");
+    CHECK(fake_mods == 0x02 && fake_caps_lock == false);
+    // A plain Shift key (any layer) does the same, before QMK registers the Shift.
+    cmt_reset();
+    fake_caps_lock = true;
+    CHECK(PRESS(KC_LSFT, 0, 0, 0));
+    LOG_EQUAL("TAPCODE 0x39", "KEY 0x00E1 down");
+    CHECK(fake_mods == 0x02 && cmt_mods_at_tapcode == 0);
+    // Non-Shift holds never touch Caps Lock.
+    cmt_reset();
+    fake_caps_lock = true;
+    PRESS(TMUX_LAST_SESSION, 8, 3, 0);
+    cmt_scan(200);
+    LOG_EQUAL("MOD+0x40");
+    CHECK(fake_caps_lock == true);
+    // The chord is the one Shift interaction that toggles — through its handler,
+    // never through this rule (which only runs at a hold commit).
+    cmt_reset();
+    fake_caps_lock = true;
+    PRESS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    PRESS(THUMB_ENTER, 10, 2, 60);
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "CHORD:caps_lock_chord");
+    CHECK(fake_caps_lock == true); // the stub handler leaves the LED alone; the real one toggles it
+}
+
+static void test_reset_is_the_escape_hatch(void) {
+    cmt_reset();
+    PRESS(TMUX_LEADER, 5, 1, 0); // eager left Ctrl
+    PRESS(TMUX_LAST_SESSION, 8, 3, 0); // commits the leader key to a hold; itself pending
+    CHECK(PRESS(KC_LALT, 0, 6, 10)); // a physical Alt the user really holds
+    CHECK(fake_mods == 0x45);
+    custom_mod_tap_reset();
+    LOG_EQUAL("MOD+0x01", "MOD+0x40", "KEY 0x00E2 down", "MOD-0x41"); // every owned bit, one report
+    CHECK(fake_mods == 0x04); // only the physical Alt remains (to_default_layer() then calls clear_keyboard())
+    CHECK(cmt_free_slot() != NULL && cmt_slot_at((keypos_t){ 1, 5 }) == NULL && cmt_slot_at((keypos_t){ 3, 8 }) == NULL);
+    RELEASE(TMUX_LEADER, 5, 1, 20); // stale releases are inert
+    RELEASE(TMUX_LAST_SESSION, 8, 3, 30);
+    LOG_EQUAL("MOD+0x01", "MOD+0x40", "KEY 0x00E2 down", "MOD-0x41");
+    CHECK(cmt_tap_count == 0 && cmt_chord_count == 0);
+}
+
 int main(void) {
     test_table_matches_legacy_registration();
     test_native_settings_unchanged();
@@ -361,5 +532,8 @@ int main(void) {
     test_timer_wrap();
     test_exact_timeout_boundary();
     test_scan_glue_and_encoder_passthrough();
+    test_thumb_shift_chord();
+    test_shift_touch_turns_caps_lock_off();
+    test_reset_is_the_escape_hatch();
     return cmt_report("custom_mod_tap (keymap bindings)");
 }

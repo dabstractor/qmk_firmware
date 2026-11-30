@@ -42,7 +42,8 @@ enum custom_keycodes {
     MATTERHORN_PREV,
     MATTERHORN_NEXT,
     MOUSE_TO_CORNER,
-    VLC_START_STOP
+    VLC_START_STOP,
+    THUMB_ENTER
 };
 
 // ---- Handler declarations --------------------------------------------------
@@ -93,9 +94,16 @@ void term_kill_run(uint16_t keycode, keyrecord_t *record);
 void vim_tab_leader(uint16_t keycode, keyrecord_t *record);
 void vim_command(uint16_t keycode, keyrecord_t *record);
 void vlc_start_stop(uint16_t keycode, keyrecord_t *record);
+void thumb_enter(uint16_t keycode, keyrecord_t *record);
 
 // No-arg helper, callable by name from SL_FN/LL_FN like any handler.
 void send_tmux_leader(void);
+// Chord action for CUSTOM_MOD_TAPS rows (.chord = …): both thumb Shifts.
+void caps_lock_chord(void);
+
+// ---- Custom tap/hold machinery (custom_mod_map.c) ----------------------------
+// Escape hatch used by to_default_layer(): forget pending taps, release custom holds.
+void custom_mod_tap_reset(void);
 
 // ---- Leader callback interface ---------------------------------------------
 // SL_FN/LL_FN (super_leader.def / leader_layers.def) accept any handler by

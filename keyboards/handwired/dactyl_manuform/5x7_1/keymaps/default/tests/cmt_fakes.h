@@ -51,6 +51,19 @@ void unregister_mods(uint8_t mods) {
 uint8_t get_mods(void) {
     return fake_mods;
 }
+static bool    fake_caps_lock; // the host's Caps Lock LED state
+static uint8_t cmt_mods_at_tapcode; // get_mods() as each tap_code() went out
+led_t host_keyboard_led_state(void) {
+    return (led_t){ .caps_lock = fake_caps_lock };
+}
+void tap_code(uint8_t code) {
+    cmt_mods_at_tapcode = get_mods();
+    cmt_logf("TAPCODE 0x%02X", code);
+    if (code == KC_CAPS) fake_caps_lock = !fake_caps_lock; // the host toggles its LED
+}
+void     del_mods(uint8_t mods) { fake_mods &= ~mods; }
+void     add_mods(uint8_t mods) { fake_mods |= mods; }
+void send_keyboard_report(void) {}
 void register_code(uint8_t code) {
     cmt_logf("CODE+0x%02X", code);
 }
@@ -104,6 +117,8 @@ static keyrecord_t cmt_last_tap_record;
 static uint16_t    cmt_last_tap_keycode;
 static int         cmt_tap_count;
 static uint8_t     cmt_mods_at_tap; // get_mods() inside the handler: leaked modifier detector
+static int         cmt_chord_count;
+static uint8_t     cmt_mods_at_chord; // get_mods() when the chord handler ran
 
 #define TAP_STUB(fn_)                                                       \
     void fn_(uint16_t keycode, keyrecord_t *record) {                       \

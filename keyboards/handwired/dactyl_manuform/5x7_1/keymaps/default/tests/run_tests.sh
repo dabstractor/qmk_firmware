@@ -23,7 +23,7 @@ extract() { # macro-name
 extract CUSTOM_MOD_TAPS > "$TMP/keymap_policy.inc"
 extract NATIVE_TAP_HOLD >> "$TMP/keymap_policy.inc"
 grep -q 'X(VIM_COMMAND' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAPS from keymap.c"; exit 1; }
-grep -q 'X(RSFT_T(KC_ENT)' "$TMP/keymap_policy.inc" || { echo "could not extract NATIVE_TAP_HOLD from keymap.c"; exit 1; }
+grep -q 'X(RCTL_T(KC_SPC)' "$TMP/keymap_policy.inc" || { echo "could not extract NATIVE_TAP_HOLD from keymap.c"; exit 1; }
 
 cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
 "$TMP/test_custom_mod_tap"
@@ -61,6 +61,9 @@ expect_reject "unknown setting" "no member named" "$PRELUDE
 #include \"../custom_mod_map.c\""
 expect_reject "wrong handler shape" "incompatible" "$PRELUDE
 #define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, send_tmux_leader)
+#include \"../custom_mod_map.c\""
+expect_reject "wrong-shaped chord handler" "incompatible" "$PRELUDE
+#define CUSTOM_MOD_TAPS(X) X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = VIM_COMMAND, .chord = vim_command)) X(VIM_COMMAND, KC_LALT, vim_command)
 #include \"../custom_mod_map.c\""
 expect_reject "native: duplicate key" "duplicate case" "$PRELUDE
 #define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)

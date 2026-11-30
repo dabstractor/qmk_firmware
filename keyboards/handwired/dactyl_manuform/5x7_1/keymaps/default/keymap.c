@@ -39,7 +39,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_UP,    KC_H,  KC_J,   KC_K,     KC_L,    KC_SCLN,           KC_QUOT,
         KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           MO(_MOUSE),
                                  KC_MINS,  KC_EQL,  POWERSCROLL_HOLD,  KC_TAB,
-        RCTL_T(KC_SPC),   RSFT_T(KC_ENT),
+        RCTL_T(KC_SPC),   THUMB_ENTER,
         RGUI_T(KC_BSPC),  KC_RALT,
         TD(TD_LEAD_FN),   MO(_NUMPAD),
         MS_BTN5
@@ -364,27 +364,6 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
 DEFINE_ENCODER_PAIRS({ });
 #endif
 
-#ifdef COMBO_ENABLE
-// Both thumb Shifts toggle Caps Lock; their individual tap actions stay intact.
-enum { SHIFT_CHORD_CAPS };
-
-static const uint16_t PROGMEM shift_chord[] = {
-    CAPS_WORD_TOGGLE, RSFT_T(KC_ENT), COMBO_END
-};
-
-combo_t key_combos[] = {
-    [SHIFT_CHORD_CAPS] = COMBO_ACTION(shift_chord),
-};
-
-void process_combo_event(uint16_t index, bool pressed) {
-    if (index == SHIFT_CHORD_CAPS && pressed) {
-        // Send directly so keyboard Vim mode cannot consume Caps Lock.
-        caps_word_off();
-        tap_code(KC_CAPS);
-    }
-}
-#endif
-
 
 // ============================================================================
 // TAP/HOLD POLICY — the only place tap/hold behaviour is declared.
@@ -400,6 +379,19 @@ void process_combo_event(uint16_t index, bool pressed) {
 //     .hold_on_press = CMT_OFF        tap fires immediately BEFORE the other key
 //     .retro = CMT_ON                 an isolated long press still taps on release
 //     .eager = CMT_ON / CMT_OFF       modifier live from key-down, or only on hold
+//     CMT_SET(.chord_with = KEY, .chord = fn [, .chord_term = 90])
+//                                      both keys down together (the second pressed while
+//                                      the first is still pending, within the window
+//                                      measured from the first press) run `fn` once —
+//                                      no tap, no hold, either release order. Declare
+//                                      it on ONE of the two rows.
+//   THUMB_ENTER (right thumb Shift/Enter) is a custom binding so it can chord
+//   with the left thumb Shift; its tap is Enter, its hold right Shift.
+//
+// Global rules (machinery, not per key): touching any Shift key — a Shift hold
+// here or a plain Shift key — turns the host's Caps Lock off. Leader SPACE
+// (to_default_layer) is the escape hatch: default layer, Vim off, Caps Word
+// off, Caps Lock off, every custom hold and modifier released.
 //   A duplicate name, a non-modifier hold, an unknown setting, or true/false
 //   where CMT_ON/CMT_OFF belongs fails the build. Permissive hold is not
 //   available for custom keys yet (build error).
@@ -411,7 +403,7 @@ void process_combo_event(uint16_t index, bool pressed) {
 #define CUSTOM_MOD_TAPS(X)                        \
     X(TERM_TOGGLE,       KC_LGUI, term_toggle)     \
     X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
-    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle) \
+    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = THUMB_ENTER, .chord = caps_lock_chord, .chord_term = 90)) \
     X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
     X(BROWSER_URL_BAR,   KC_LCTL, browser_url_bar)  \
     X(TAB_EXTRACT,       KC_RALT, tab_extract_combine) \
@@ -425,10 +417,10 @@ void process_combo_event(uint16_t index, bool pressed) {
     X(VIM_COMMAND,       KC_LALT, vim_command)     \
     X(VIM_BUFFERS,       KC_LCTL, vim_buffers)     \
     X(VIM_TAB_LEADER,    KC_RALT, vim_tab_leader)  \
-    X(VLC_START_STOP,    KC_LCTL, vlc_start_stop)
+    X(VLC_START_STOP,    KC_LCTL, vlc_start_stop) \
+    X(THUMB_ENTER,       KC_RSFT, thumb_enter, CMT_SET(.term = TAPPING_TERM - 25))
 
 #define NATIVE_TAP_HOLD(X) \
-    X(RSFT_T(KC_ENT), NTH_SET(.term = TAPPING_TERM - 25,  .hold_on_press = CMT_ON, .permissive = CMT_ON, .speculative = CMT_ON)) \
     X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
     X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPPING_TERM + 150))
 

@@ -25,7 +25,6 @@
     "features": {
         "bootmagic": true,
         "caps_word": true,
-        "combo": true,
         "console": true,
         "command": false,
         "dynamic_macro": true,

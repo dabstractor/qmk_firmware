@@ -76,8 +76,16 @@ void workspace_right(uint16_t keycode, keyrecord_t *record) {
 }
 
 void to_default_layer(uint16_t keycode, keyrecord_t *record) {
+    // Leader SPACE — the escape hatch. Back to the default layer with every
+    // intrusive state cleared: Vim mode, every custom tap/hold in flight, every
+    // modifier the keyboard is reporting (real, weak, one-shot), Caps Word, and
+    // the host's Caps Lock.
     layer_move(biton32(default_layer_state));
     disable_vim_mode();
+    custom_mod_tap_reset();
+    clear_keyboard();
+    caps_word_off();
+    if (host_keyboard_led_state().caps_lock) tap_code(KC_CAPS);
 }
 
 void toggle_default_layer(int layer) {
@@ -327,6 +335,19 @@ void vim_command(uint16_t keycode, keyrecord_t *record) {
 
 void vlc_start_stop(uint16_t keycode, keyrecord_t *record) {
     send_string(" ");
+}
+
+// Right thumb Shift/Enter as a custom mod-tap (CUSTOM_MOD_TAPS in keymap.c) so
+// it can chord with the left thumb Shift: tap = Enter, hold = Shift.
+void thumb_enter(uint16_t keycode, keyrecord_t *record) {
+    tap_code(KC_ENT);
+}
+
+// Both thumb Shifts together: toggle Caps Lock. Sent directly so keyboard Vim
+// mode cannot consume it; Caps Word is turned off first.
+void caps_lock_chord(void) {
+    caps_word_off();
+    tap_code(KC_CAPS);
 }
 
 void browser_move_tab_mod(uint16_t keycode, keyrecord_t *record) {

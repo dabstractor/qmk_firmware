@@ -16,12 +16,18 @@
 //                       retro hold (no other press, no mouse activity)
 //   TAPPED ── release ─► consumed silently (the tap already ran)
 //
+// Chord (declared on ONE row, see custom_mod_tap_settings_t): when the partner
+// key is pressed while this key is still PENDING and within the chord window,
+// both keys become CHORDED — no tap, no hold, their modifiers are removed and
+// the chord handler runs once; both releases are then consumed silently.
+//
 // Modifiers are REAL mod bits (register_mods/unregister_mods), never weak
 // mods: action_exec() clears weak mods on every press. Ownership of a bit is
 // explicit: custom slots hold references on it, and physical modifier keys
 // seen by this dispatcher are tracked, so releasing one holder never strips a
 // bit another holder still needs (see cmt_mod_release / cmt_release swallow).
 #include QMK_KEYBOARD_H
+#include <string.h>
 #include "./custom_keycodes.h"
 #include "powerscroll.h"
 #include "notifier.h" // qmk_notifier module — bare include is this keymap's style
@@ -71,9 +77,17 @@ typedef struct {
     cmt_tri_t hold_on_press; // inherit = on (legacy custom behaviour)
     cmt_tri_t retro;         // inherit = off
     cmt_tri_t eager;         // inherit = Ctrl/Shift live from key-down, GUI/Alt lazy
+
+    // Chord with another custom mod-tap, declared on ONE of the two rows only.
+    // All zero/NULL (the default) = no chord.
+    uint16_t        chord_with;  // partner binding (its keycode name)
+    uint16_t        chord_term; // ms window measured from the first press; 0 = CMT_CHORD_TERM_DEFAULT
+    plain_handler_t chord;      // runs once when the chord fires, after both keys' modifiers are removed
 } custom_mod_tap_settings_t; // No `permissive` member on purpose: opting a custom
                              // key into permissive hold is a build error until the
                              // ordered-dispatch tier lands.
+
+#define CMT_CHORD_TERM_DEFAULT 90
 
 typedef struct {
     uint16_t                    keycode;
@@ -149,6 +163,7 @@ typedef enum {
     CMT_PENDING, // pressed, undecided
     CMT_TAPPED,  // tap already fired early; the physical release is still owed
     CMT_HELD,    // modifier committed; released on the physical release
+    CMT_CHORDED, // consumed by a chord (no tap, no hold, no modifier); its release is owed
 } cmt_state_t;
 
 typedef enum {
@@ -212,6 +227,23 @@ static bool cmt_bit_held_by_custom(uint8_t bit) {
     return cmt_mod_refs[cmt_bit_index(bit)] != 0;
 }
 
+// Touching Shift turns Caps Lock off. Sent with every reported Shift bit
+// temporarily removed, so the host sees a plain Caps Lock press (some hosts
+// treat Shift+Caps differently).
+static void cmt_caps_lock_off(void) {
+    if (!host_keyboard_led_state().caps_lock) return;
+    uint8_t shift = get_mods() & MOD_MASK_SHIFT;
+    if (shift) {
+        del_mods(shift);
+        send_keyboard_report();
+    }
+    tap_code(KC_CAPS);
+    if (shift) {
+        add_mods(shift);
+        send_keyboard_report();
+    }
+}
+
 // ---- Time --------------------------------------------------------------------
 
 // Native boundary (action_tapping.c WITHIN_TAPPING_TERM): the key is still
@@ -228,6 +260,10 @@ static bool cmt_timed_out(const cmt_slot_t *slot, uint16_t now) {
 static void cmt_commit_hold(cmt_slot_t *slot, cmt_hold_t why) {
     slot->state = CMT_HELD;
     slot->hold  = why;
+    // Operator rule (2026-11-29): touching any Shift key turns Caps Lock off.
+    // Decided at the hold commit — never at raw press — so a chord between two
+    // Shift keys toggles exactly once, through its own handler.
+    if (cmt_mod_bit(slot->binding) & MOD_MASK_SHIFT) cmt_caps_lock_off();
     cmt_mod_acquire(slot);
 }
 
@@ -260,7 +296,7 @@ static keyrecord_t cmt_early_release(const cmt_slot_t *slot, uint16_t now) {
 static void cmt_other_press(uint16_t now, cmt_hold_t why) {
     for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
         cmt_slot_t *slot = &cmt_slots[i];
-        if (slot->state == CMT_FREE || slot->state == CMT_TAPPED) continue;
+        if (slot->state == CMT_FREE || slot->state == CMT_TAPPED || slot->state == CMT_CHORDED) continue;
         slot->interrupted = true; // also for a hold the scan already committed: it is no longer isolated
         if (slot->state == CMT_HELD) continue;
         if (why == CMT_HOLD_MOUSE || cmt_hold_on_press(slot->binding, &slot->press) || cmt_timed_out(slot, now)) {
@@ -289,7 +325,61 @@ static cmt_slot_t *cmt_free_slot(void) {
     return NULL;
 }
 
+// ---- Chord -------------------------------------------------------------------
+
+// The row that declares a chord with `keycode` as its partner, or NULL.
+static const custom_mod_tap_t *cmt_chord_owner(uint16_t keycode) {
+    for (size_t i = 0; i < CMT_COUNT; i++) {
+        if (CUSTOM_MOD_TAP_TABLE[i].settings.chord_with == keycode) return &CUSTOM_MOD_TAP_TABLE[i];
+    }
+    return NULL;
+}
+
+static cmt_slot_t *cmt_pending_slot_for(uint16_t keycode) {
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
+        cmt_slot_t *slot = &cmt_slots[i];
+        if (slot->state == CMT_PENDING && slot->binding->keycode == keycode) return slot;
+    }
+    return NULL;
+}
+
+static uint16_t cmt_chord_term(const custom_mod_tap_t *owner) {
+    return owner->settings.chord_term ? owner->settings.chord_term : CMT_CHORD_TERM_DEFAULT;
+}
+
+// `binding` was just pressed. If it halves a declared chord whose other half is
+// still pending (pressed, undecided, inside the chord window measured from ITS
+// press), the chord fires: the partner's modifier goes first, this key never
+// registers one, the handler runs once, and both keys wait for their release
+// as CHORDED. A first key that was already released (a roll), tapped early or
+// timed out into a hold is not pending, so it never chords.
+static bool cmt_try_chord(const custom_mod_tap_t *binding, keyrecord_t *record) {
+    const custom_mod_tap_t *owner = binding->settings.chord_with ? binding : cmt_chord_owner(binding->keycode);
+    if (!owner || !owner->settings.chord) return false;
+    uint16_t    partner_key = (owner == binding) ? binding->settings.chord_with : owner->keycode;
+    cmt_slot_t *first      = cmt_pending_slot_for(partner_key);
+    if (!first) return false;
+    if (TIMER_DIFF_16(record->event.time, first->press.event.time) > cmt_chord_term(owner)) return false;
+
+    cmt_mod_release(first);      // the partner's (eager) modifier goes before the chord runs
+    first->state = CMT_CHORDED;
+
+    cmt_slot_t *slot = cmt_free_slot();
+    if (slot) {
+        *slot         = (cmt_slot_t){ 0 };
+        slot->press   = *record;
+        slot->binding = binding;
+        slot->state   = CMT_CHORDED; // no modifier, no tap: only the release is owed
+    }
+    owner->settings.chord();
+    return true;
+}
+
 static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record) {
+    // Chord first: the partner must still be pending, so this press must not be
+    // allowed to commit it to a hold as an ordinary interrupting press would.
+    if (cmt_try_chord(binding, record)) return;
+
     // This press interrupts every key already pending (legacy ordering).
     cmt_other_press(record->event.time, CMT_HOLD_OTHER_PRESS);
 
@@ -342,6 +432,9 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
         case CMT_TAPPED:
             slot->state = CMT_FREE; // early-settled tap: consume the physical release
             return;
+        case CMT_CHORDED:
+            slot->state = CMT_FREE; // chorded key: already consumed, nothing of its own to do
+            return;
         default:
             return;
     }
@@ -369,6 +462,20 @@ void custom_mod_tap_force_holds(void) {
     cmt_other_press(timer_read(), CMT_HOLD_MOUSE);
 }
 
+// Escape hatch (leader SPACE, to_default_layer): forget every pending tap and
+// release every modifier this machinery owns, in one report. Physical-modifier
+// tracking is dropped too; the caller follows with clear_keyboard().
+void custom_mod_tap_reset(void) {
+    uint8_t owned = 0;
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
+        if (cmt_slots[i].owns_mod) owned |= cmt_mod_bit(cmt_slots[i].binding);
+        cmt_slots[i] = (cmt_slot_t){ 0 };
+    }
+    memset(cmt_mod_refs, 0, sizeof cmt_mod_refs);
+    cmt_physical_mods = 0;
+    if (owned) unregister_mods(owned);
+}
+
 // The dispatcher. Returns false when the event is owned here and must not
 // reach downstream processors (Caps Word, key overrides, tap dance, leader…).
 bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
@@ -380,6 +487,7 @@ bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
         }
         cmt_other_press(record->event.time, CMT_HOLD_OTHER_PRESS);
         if (IS_MODIFIER_KEYCODE(keycode)) {
+            if (MOD_BIT(keycode) & MOD_MASK_SHIFT) cmt_caps_lock_off(); // before QMK registers the Shift
             cmt_physical_mods |= MOD_BIT(keycode); // QMK registers the bit after we return true
         }
         return true;
