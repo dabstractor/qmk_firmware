@@ -17,8 +17,12 @@
 static char cmt_log[LOG_MAX][64];
 static int  cmt_log_n;
 
-static uint16_t fake_now;  // timer_read()
-static uint8_t  fake_mods; // real mod bits currently reported
+static uint32_t fake_now;  // timer_read32(); timer_read() uses its low word
+static uint8_t  fake_mods; // real mod bits
+static uint8_t  fake_weak_mods;
+static uint8_t  fake_oneshot_mods;
+static uint8_t  fake_locked_mods;
+static bool     fake_swap_lalt_lgui;
 
 static void cmt_logf(const char *fmt, ...) {
     va_list ap;
@@ -40,6 +44,9 @@ static void cmt_log_dump(void) {
 uint16_t timer_read(void) {
     return fake_now;
 }
+uint32_t timer_read32(void) {
+    return fake_now;
+}
 void register_mods(uint8_t mods) {
     fake_mods |= mods;
     cmt_logf("MOD+0x%02X", mods);
@@ -51,23 +58,41 @@ void unregister_mods(uint8_t mods) {
 uint8_t get_mods(void) {
     return fake_mods;
 }
-static bool    fake_caps_lock; // the host's Caps Lock LED state
-static uint8_t cmt_mods_at_tapcode; // get_mods() as each tap_code() went out
+uint16_t keycode_config(uint16_t code) {
+    if (fake_swap_lalt_lgui) {
+        if (code == KC_LALT) return KC_LGUI;
+        if (code == KC_LGUI) return KC_LALT;
+    }
+    return code;
+}
+static bool    fake_caps_lock; // the last Caps Lock LED state sent by the host
+static bool    fake_defer_led; // permit a later LED report, as on real USB
+static uint8_t cmt_mods_at_tapcode; // report mods as each tap_code() went out
 led_t host_keyboard_led_state(void) {
     return (led_t){ .caps_lock = fake_caps_lock };
 }
 void tap_code(uint8_t code) {
-    cmt_mods_at_tapcode = get_mods();
+    cmt_mods_at_tapcode = get_mods() | get_weak_mods() | get_oneshot_mods();
+    clear_oneshot_mods(); // a down report containing a basic key consumes them
     cmt_logf("TAPCODE 0x%02X", code);
-    if (code == KC_CAPS) fake_caps_lock = !fake_caps_lock; // the host toggles its LED
+    if (code == KC_CAPS && !fake_defer_led) fake_caps_lock = !fake_caps_lock;
 }
 void     del_mods(uint8_t mods) { fake_mods &= ~mods; }
 void     add_mods(uint8_t mods) { fake_mods |= mods; }
+uint8_t  get_weak_mods(void) { return fake_weak_mods; }
+void     del_weak_mods(uint8_t mods) { fake_weak_mods &= ~mods; }
+void     add_weak_mods(uint8_t mods) { fake_weak_mods |= mods; }
+uint8_t  get_oneshot_mods(void) { return fake_oneshot_mods; }
+void     add_oneshot_mods(uint8_t mods) { fake_oneshot_mods |= mods; }
+void     clear_oneshot_mods(void) { fake_oneshot_mods = 0; }
+void     clear_oneshot_locked_mods(void) { fake_locked_mods = 0; }
 void send_keyboard_report(void) {}
 void register_code(uint8_t code) {
+    if (IS_MODIFIER_KEYCODE(code)) fake_mods |= MOD_BIT(code);
     cmt_logf("CODE+0x%02X", code);
 }
 void unregister_code(uint8_t code) {
+    if (IS_MODIFIER_KEYCODE(code)) fake_mods &= ~MOD_BIT(code);
     cmt_logf("CODE-0x%02X", code);
 }
 

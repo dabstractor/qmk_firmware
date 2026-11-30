@@ -3,18 +3,21 @@
 // QMK_KEYBOARD_H so `#include QMK_KEYBOARD_H` inside the real keymap sources
 // resolves here under `-I fake`. Only the surface touched by
 // custom_keycodes.h, custom_mod_map.c and per_key_settings.c is provided.
-// Constants mirror quantum/quantum_keycodes.h / quantum/keyboard.h at the
-// keymap's baseline (QMK 0.33.9-162-gc7cbf71356).
+// Constants mirror quantum/keycodes.h, modifiers.h, quantum_keycodes.h,
+// keyboard.h and the split matrix dimensions from this keyboard's JSON.
 #include <stdbool.h>
 #include <stdint.h>
 
 #define TAPPING_TERM 200
+#define MATRIX_ROWS 12
+#define MATRIX_COLS 7
 #define TIMER_DIFF_16(a, b) (uint16_t)((a) - (b)) // platforms/timer.h, verbatim
 
 enum {
     KC_NO = 0x0000,
     KC_TRNS = 0x0001,
     KC_A = 0x04,
+    KC_C = 0x06,
     KC_S = 0x16,
     KC_ENT = 0x28,
     KC_ESC = 0x29,
@@ -52,7 +55,9 @@ typedef struct {
     uint8_t col;
     uint8_t row;
 } keypos_t;
-typedef enum keyevent_type_t { TICK_EVENT = 0, KEY_EVENT = 1, ENCODER_CW_EVENT = 2, ENCODER_CCW_EVENT = 3 } keyevent_type_t;
+typedef enum keyevent_type_t { TICK_EVENT = 0, KEY_EVENT = 1, ENCODER_CW_EVENT = 2, ENCODER_CCW_EVENT = 3, COMBO_EVENT = 4, DIP_SWITCH_ON_EVENT = 5, DIP_SWITCH_OFF_EVENT = 6 } keyevent_type_t;
+#define KEYLOC_ENCODER_CW 253
+#define KEYLOC_ENCODER_CCW 252
 typedef struct {
     keypos_t        key;
     uint16_t        time;
@@ -62,7 +67,7 @@ typedef struct {
 // quantum/action.h (keyrecord_t carries `keycode` here because REPEAT_KEY_ENABLE is on)
 typedef struct {
     bool    interrupted : 1;
-    bool    reserved2 : 1;
+    bool    speculated : 1;
     bool    reserved1 : 1;
     bool    reserved0 : 1;
     uint8_t count : 4;
@@ -75,16 +80,35 @@ typedef struct {
 
 // quantum/action.h API used by the machinery — defined in cmt_fakes.h.
 uint16_t timer_read(void);
+uint32_t timer_read32(void);
 void     register_mods(uint8_t mods);
 void     unregister_mods(uint8_t mods);
 uint8_t  get_mods(void);
+uint16_t keycode_config(uint16_t code);
 #define MOD_MASK_SHIFT (MOD_BIT(KC_LSFT) | MOD_BIT(KC_RSFT))
 // host.h / action.h
-typedef struct { bool num_lock; bool caps_lock; bool scroll_lock; } led_t;
+typedef union {
+    uint8_t raw;
+    struct {
+        bool    num_lock : 1;
+        bool    caps_lock : 1;
+        bool    scroll_lock : 1;
+        bool    compose : 1;
+        bool    kana : 1;
+        uint8_t reserved : 3;
+    };
+} led_t;
 led_t    host_keyboard_led_state(void);
 void     tap_code(uint8_t code);
 void     del_mods(uint8_t mods);
 void     add_mods(uint8_t mods);
+uint8_t  get_weak_mods(void);
+void     del_weak_mods(uint8_t mods);
+void     add_weak_mods(uint8_t mods);
+uint8_t  get_oneshot_mods(void);
+void     add_oneshot_mods(uint8_t mods);
+void     clear_oneshot_mods(void);
+void     clear_oneshot_locked_mods(void);
 void     send_keyboard_report(void);
 void     register_code(uint8_t code);
 void     unregister_code(uint8_t code);

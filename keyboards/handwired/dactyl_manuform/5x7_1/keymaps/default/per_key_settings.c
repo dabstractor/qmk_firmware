@@ -4,8 +4,8 @@
 // NATIVE_TAP_HOLD(X) declaration in keymap.c (the only edit surface). This
 // file is lookup/callback plumbing only: an unlisted key gets QMK's default
 // (base tapping term, every per-key option off), a listed key gets whatever
-// its row states. Custom mod-tap keys resolve their term through the same
-// get_tapping_term below so each setting has exactly one effective value.
+// its row states. Included after custom_mod_map.c for the shared tri-state
+// policy primitives and the custom tapping-term lookup.
 
 typedef struct {
     uint16_t  term;          // 0 = base TAPPING_TERM
@@ -25,7 +25,10 @@ typedef struct {
 #define NTH_ROW(keycode_, settings_) { keycode_, settings_ }, // rows carry their own comma
 #define NTH_CASE(keycode_, settings_) case keycode_:
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wmissing-braces"
 static const native_tap_hold_t NATIVE_TAP_HOLD_TABLE[] = { NATIVE_TAP_HOLD(NTH_ROW) };
+#pragma GCC diagnostic pop
 POLICY_DECLARE_UNIQUE(native_tap_hold_unique, NTH_CASE, NATIVE_TAP_HOLD)
 
 static const native_tap_hold_settings_t *native_tap_hold_settings(uint16_t keycode) {

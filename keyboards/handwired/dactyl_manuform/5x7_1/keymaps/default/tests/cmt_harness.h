@@ -8,9 +8,14 @@
 
 static void cmt_reset(void) {
     memset(cmt_slots, 0, sizeof cmt_slots);
+    memset(cmt_down, 0, sizeof cmt_down);
     memset(cmt_mod_refs, 0, sizeof cmt_mod_refs);
     cmt_physical_mods = 0;
     fake_mods         = 0;
+    fake_weak_mods    = 0;
+    fake_oneshot_mods = 0;
+    fake_locked_mods  = 0;
+    fake_swap_lalt_lgui = false;
     fake_now          = 10000;
     cmt_log_clear();
     memset(&cmt_last_tap_record, 0, sizeof cmt_last_tap_record);
@@ -20,26 +25,31 @@ static void cmt_reset(void) {
     cmt_chord_count      = 0;
     cmt_mods_at_chord    = 0;
     fake_caps_lock       = false;
+    fake_defer_led       = false;
     cmt_mods_at_tapcode  = 0;
 }
 
 // One physical key event through the dispatcher. When the dispatcher lets the
 // event through (returns true) the harness does what QMK core would do next
 // for a plain modifier key and logs the downstream dispatch.
-static bool cmt_key(uint16_t keycode, bool pressed, uint8_t row, uint8_t col, uint16_t time) {
+static bool cmt_key(uint16_t keycode, bool pressed, uint8_t row, uint8_t col, uint32_t time) {
     keyrecord_t r = { 0 };
     r.event.key     = (keypos_t){ col, row };
     r.event.time    = time;
     r.event.type    = KEY_EVENT;
     r.event.pressed = pressed;
     r.keycode       = keycode;
+    uint32_t scan_clock = fake_now;
+    fake_now = time; // wall clock at dispatch; preserve the caller's scan origin
     bool pass = custom_mod_tap_process(keycode, &r);
+    fake_now = scan_clock;
     if (pass) {
-        if (IS_MODIFIER_KEYCODE(keycode)) {
+        uint16_t mapped = keycode_config(keycode);
+        if (IS_MODIFIER_KEYCODE(mapped)) {
             if (pressed) {
-                fake_mods |= MOD_BIT(keycode);
+                fake_mods |= MOD_BIT(mapped);
             } else {
-                fake_mods &= ~MOD_BIT(keycode);
+                fake_mods &= ~MOD_BIT(mapped);
             }
         }
         cmt_logf("KEY 0x%04X %s", keycode, pressed ? "down" : "up");
@@ -50,7 +60,7 @@ static bool cmt_key(uint16_t keycode, bool pressed, uint8_t row, uint8_t col, ui
 #define PRESS(kc_, row_, col_, dt_) cmt_key((kc_), true, (row_), (col_), fake_now + (dt_))
 #define RELEASE(kc_, row_, col_, dt_) cmt_key((kc_), false, (row_), (col_), fake_now + (dt_))
 // The scan loop, advanced by ms (timer_read() moves with it).
-static void cmt_scan(uint16_t ms) {
+static void cmt_scan(uint32_t ms) {
     fake_now += ms;
     custom_mod_tap_task();
 }

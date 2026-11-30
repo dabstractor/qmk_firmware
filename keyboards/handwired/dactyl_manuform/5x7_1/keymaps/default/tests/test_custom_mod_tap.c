@@ -509,7 +509,9 @@ static void test_reset_is_the_escape_hatch(void) {
     custom_mod_tap_reset();
     LOG_EQUAL("MOD+0x01", "MOD+0x40", "KEY 0x00E2 down", "MOD-0x41"); // every owned bit, one report
     CHECK(fake_mods == 0x04); // only the physical Alt remains (to_default_layer() then calls clear_keyboard())
-    CHECK(cmt_free_slot() != NULL && cmt_slot_at((keypos_t){ 1, 5 }) == NULL && cmt_slot_at((keypos_t){ 3, 8 }) == NULL);
+    CHECK(cmt_free_slot() != NULL &&
+          cmt_slot_at((keyevent_t){ .key = { 1, 5 }, .type = KEY_EVENT }) == NULL &&
+          cmt_slot_at((keyevent_t){ .key = { 3, 8 }, .type = KEY_EVENT }) == NULL);
     RELEASE(TMUX_LEADER, 5, 1, 20); // stale releases are inert
     RELEASE(TMUX_LAST_SESSION, 8, 3, 30);
     LOG_EQUAL("MOD+0x01", "MOD+0x40", "KEY 0x00E2 down", "MOD-0x41");
