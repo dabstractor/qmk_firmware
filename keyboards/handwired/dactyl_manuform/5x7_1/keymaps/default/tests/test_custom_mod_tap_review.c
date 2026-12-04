@@ -3,7 +3,7 @@
 #include "cmt_fakes.h"
 #include "../custom_keycodes.h"
 
-enum { EDGE_ONE = QK_KB_0 + 0x40, EDGE_MAX, EDGE_MAX_PARTNER, EDGE_ALT, EDGE_CAPS_WORD, EDGE_COMBO };
+enum { EDGE_ONE = QK_KB_0 + 0x40, EDGE_MAX, EDGE_MAX_PARTNER, EDGE_ALT, EDGE_CAPS_WORD, EDGE_COMBO, EDGE_ENTER, EDGE_LSHIFT, EDGE_RETRO };
 
 TAP_STUB(tab_extract_combine)
 TAP_STUB(ctrl_k)
@@ -11,15 +11,25 @@ TAP_STUB(ctrl_w)
 TAP_STUB(vim_command)
 
 static void record_chord(void);
+// The two production thumbs, with adversarial terms: the right one opts out of
+// hold-on-press and opts into retro tap, so an escape press must survive BOTH
+// early-tap paths. EDGE_ENTER / EDGE_LSHIFT are the same keys without
+// .caps_escape: the generic Shift rules, exercised off the escape path.
 #define CUSTOM_MOD_TAPS(X) \
-    X(CAPS_WORD_TOGGLE, KC_LSFT, tab_extract_combine, CMT_SET(.term = 0, .chord_with = THUMB_ENTER, .chord_term = 0, .chord = record_chord)) \
-    X(THUMB_ENTER, KC_RSFT, thumb_enter, CMT_SET(.hold_on_press = CMT_OFF, .retro = CMT_ON)) \
+    X(CAPS_WORD_TOGGLE, KC_LSFT, tab_extract_combine, CMT_SET(.term = 0, .caps_escape = CMT_ON, .caps_escape_tap = CMT_ON)) \
+    X(THUMB_ENTER, KC_RSFT, thumb_enter, CMT_SET(.hold_on_press = CMT_OFF, .retro = CMT_ON, .caps_escape = CMT_ON)) \
     X(EDGE_ONE, KC_LALT, ctrl_k, CMT_SET(.term = 1, .hold_on_press = CMT_OFF)) \
-    X(EDGE_MAX, KC_LCTL, ctrl_w, CMT_SET(.term = 65535, .retro = CMT_ON, .chord_with = EDGE_MAX_PARTNER, .chord_term = 65535, .chord = record_chord)) \
+    X(EDGE_MAX, KC_LCTL, ctrl_w, CMT_SET(.term = 65535, .retro = CMT_ON)) \
     X(EDGE_MAX_PARTNER, KC_LALT, vim_command, CMT_SET(.term = 65535, .hold_on_press = CMT_OFF)) \
     X(EDGE_ALT, KC_LALT, vim_command, CMT_SET(.term = 0, .hold_on_press = CMT_OFF)) \
     X(EDGE_CAPS_WORD, KC_LALT, activate_caps_word_toggle) \
-    X(EDGE_COMBO, KC_RALT, ctrl_c)
+    X(EDGE_COMBO, KC_RALT, ctrl_c) \
+    X(EDGE_ENTER, KC_RSFT, thumb_enter, CMT_SET(.hold_on_press = CMT_OFF, .retro = CMT_ON)) \
+    X(EDGE_LSHIFT, KC_LSFT, ctrl_k) \
+    X(EDGE_RETRO, KC_RALT, ctrl_w, CMT_SET(.retro = CMT_ON))
+#define CUSTOM_MOD_TAP_CHORDS(X) \
+    X(CAPS_WORD_TOGGLE, THUMB_ENTER, record_chord) \
+    X(EDGE_MAX, EDGE_MAX_PARTNER, record_chord, 65535)
 
 #include "../custom_mod_map.c"
 #include "cmt_harness.h"
@@ -30,15 +40,20 @@ void check_vim_lazy_insert(void) {}
 // Minimal dependencies of the verbatim callbacks. QMK clear_keyboard clears
 // real/weak mods and sends a report; it does not clear one-shot mods directly.
 static uint32_t default_layer_state = 1;
-static unsigned caps_word_off_count;
 static void layer_move(uint8_t layer) { CHECK(layer == 0); }
 static uint8_t biton32(uint32_t state) { CHECK(state == 1); return 0; }
 static void disable_vim_mode(void) {}
 static void clear_keyboard(void) { fake_mods = fake_weak_mods = 0; }
-static void caps_word_off(void) { caps_word_off_count++; }
-// Only the activation branch is needed here: QMK's caps_word_on() calls
-// clear_mods() and clear_oneshot_mods() without immediately sending a report.
-static void caps_word_toggle(void) { fake_mods = 0; clear_oneshot_mods(); }
+// QMK's caps_word_on(): clears real and queued mods without an immediate report.
+static void caps_word_toggle(void) {
+    if (fake_caps_word) {
+        caps_word_off();
+    } else {
+        fake_caps_word = true;
+        fake_mods = 0;
+        clear_oneshot_mods();
+    }
+}
 #include "../keycombo.h"
 #include "review_handlers.inc"
 
@@ -50,6 +65,8 @@ void powerscroll_halt_check(uint16_t keycode, keyrecord_t *record) {}
 bool powerscroll_process(uint16_t keycode, keyrecord_t *record) { return true; }
 static bool encoder_pairs_process(uint16_t keycode, keyrecord_t *record) { return true; }
 static bool process_custom_key_user(uint16_t keycode, keyrecord_t *record) { return false; }
+// The weak QMK default the extracted pre-process hook chains to.
+bool pre_process_record_user(uint16_t keycode, keyrecord_t *record) { return true; }
 #include "review_dispatch.inc"
 
 static void record_chord(void) {
@@ -60,6 +77,54 @@ static void record_chord(void) {
 
 static void no_custom_mods(void) {
     for (unsigned i = 0; i < 8; i++) CHECK(cmt_mod_refs[i] == 0);
+}
+
+// The physical event through the REAL pre-process hook (extracted from
+// keymap.c), at wall clock `time`. Logs nothing itself.
+static void cmt_phys(uint16_t keycode, bool pressed, uint8_t row, uint8_t col, uint32_t time) {
+    keyrecord_t r = { 0 };
+    r.event.key     = (keypos_t){ col, row };
+    r.event.time    = time;
+    r.event.type    = KEY_EVENT;
+    r.event.pressed = pressed;
+    uint32_t scan_clock = fake_now;
+    fake_now = time;
+    pre_process_record_kb(keycode, &r);
+    fake_now = scan_clock;
+}
+#define PHYS(kc_, row_, col_, dt_) cmt_phys((kc_), true, (row_), (col_), fake_now + (dt_))
+#define PHYS_UP(kc_, row_, col_, dt_) cmt_phys((kc_), false, (row_), (col_), fake_now + (dt_))
+
+// A record routed through the REAL process_record_user (both CMT integration
+// points, with the early consumer), with QMK core's modifier bookkeeping for
+// whatever it lets through. Independent event time and wall clock.
+static bool cmt_route(uint16_t keycode, bool pressed, uint8_t row, uint8_t col, uint32_t event_time, uint32_t wall) {
+    keyrecord_t r = { 0 };
+    r.event.key     = (keypos_t){ col, row };
+    r.event.time    = event_time;
+    r.event.type    = KEY_EVENT;
+    r.event.pressed = pressed;
+    uint32_t scan_clock = fake_now;
+    fake_now = wall;
+    bool pass = process_record_user(keycode, &r);
+    fake_now = scan_clock;
+    if (pass) {
+        uint16_t mapped = keycode_config(keycode);
+        if (IS_MODIFIER_KEYCODE(mapped)) fake_mods = pressed ? (fake_mods | MOD_BIT(mapped)) : (fake_mods & ~MOD_BIT(mapped));
+        cmt_logf("KEY 0x%04X %s", keycode, pressed ? "down" : "up");
+    }
+    return pass;
+}
+#define ROUTE(kc_, row_, col_, dt_) cmt_route((kc_), true, (row_), (col_), fake_now + (dt_), fake_now + (dt_))
+#define ROUTE_UP(kc_, row_, col_, dt_) cmt_route((kc_), false, (row_), (col_), fake_now + (dt_), fake_now + (dt_))
+#define ROUTE_LATE(kc_, row_, col_, event_dt_, wall_dt_) cmt_route((kc_), true, (row_), (col_), fake_now + (event_dt_), fake_now + (wall_dt_))
+#define ROUTE_LATE_UP(kc_, row_, col_, event_dt_, wall_dt_) cmt_route((kc_), false, (row_), (col_), fake_now + (event_dt_), fake_now + (wall_dt_))
+
+static cmt_slot_t *live_slot(uint16_t keycode) {
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
+        if (cmt_slots[i].state != CMT_FREE && cmt_slots[i].binding->keycode == keycode) return &cmt_slots[i];
+    }
+    return NULL;
 }
 
 static void test_duplicate_press(void) {
@@ -135,7 +200,6 @@ static void test_chord_at_capacity(void) {
 
 static void test_chord_releases_and_reuse(void) {
     cmt_reset();
-    caps_word_off_count = 0;
     fake_now = 0xFFF0;
     CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
     CHECK(!PRESS(THUMB_ENTER, 10, 2, 90)); // default chord term, across wrap
@@ -219,11 +283,10 @@ static void test_reset_pending_and_chord(void) {
     CHECK(PRESS(KC_A, 0, 0, 3));
 
     cmt_reset();
-    caps_word_off_count = 0;
     CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
     CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 30));
     CHECK(fake_caps_lock);
-    to_default_layer(0, NULL);
+    clear_all_options(0, NULL); // Leader+Space escape hatch
     CHECK(!fake_caps_lock && fake_mods == 0 && caps_word_off_count == 2);
     CHECK(!RELEASE(KC_S, 10, 2, 31));
     CHECK(!RELEASE(KC_A, 4, 4, 32));
@@ -341,14 +404,15 @@ static void test_record_event_namespaces(void) {
     LOG_EQUAL("MOD+0x01", "MOD-0x01"); // encoder press held it; no tap
 }
 
+// The generic Shift rules, on keys that did NOT opt into the Caps escape.
 static void test_caps_off_preserves_already_held_shift(void) {
     cmt_reset();
     CHECK(PRESS(KC_LSFT, 0, 0, 0));
     fake_caps_lock = true;
-    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 1));
+    CHECK(!PRESS(EDGE_LSHIFT, 4, 4, 1));
     cmt_scan(TAPPING_TERM + 1);
     LOG_EQUAL("KEY 0x00E1 down", "MOD+0x02"); // hold commit: Caps Lock is left alone
-    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 1)); // custom Shift used alone: Caps Lock off; its bit stays with the plain Shift
+    CHECK(!RELEASE(EDGE_LSHIFT, 4, 4, 1)); // custom Shift used alone: Caps Lock off; its bit stays with the plain Shift
     CHECK(cmt_mods_at_tapcode == 0 && !fake_caps_lock && fake_mods == MOD_BIT(KC_LSFT));
     LOG_EQUAL("KEY 0x00E1 down", "MOD+0x02", "TAPCODE 0x39");
     CHECK(RELEASE(KC_LSFT, 0, 0, 2)); // left Shift alone as well: the same request, not a second toggle
@@ -358,13 +422,13 @@ static void test_caps_off_preserves_already_held_shift(void) {
 
 static void test_caps_off_masks_weak_shift(void) {
     cmt_reset();
-    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    CHECK(!PRESS(EDGE_LSHIFT, 4, 4, 0));
     // Caps Word can leave weak Shift in the report on a scan or mouse callback;
     // unlike a regular key press, those paths don't run action_exec().
     fake_weak_mods = MOD_BIT(KC_LSFT);
     fake_caps_lock = true;
     cmt_scan(TAPPING_TERM);
-    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 1));
+    CHECK(!RELEASE(EDGE_LSHIFT, 4, 4, 1));
     CHECK(cmt_mods_at_tapcode == 0 && !fake_caps_lock); // no weak Shift on the Caps tap
     CHECK(fake_weak_mods == MOD_BIT(KC_LSFT) && fake_mods == 0);
 }
@@ -390,29 +454,206 @@ static void test_oneshot_caps_off_and_reset(void) {
     CHECK(fake_oneshot_mods == (MOD_BIT(KC_LSFT) | MOD_BIT(KC_LCTL)));
     CHECK(!fake_caps_lock);
 
+    cmt_log_clear();
     fake_oneshot_mods = MOD_BIT(KC_LCTL);
     fake_locked_mods = MOD_BIT(KC_RALT);
-    to_default_layer(0, NULL); // LED already off, so no Caps tap to consume one-shot mods
+    clear_all_options(0, NULL); // LED already off; the reset itself must clear one-shots
     CHECK(fake_oneshot_mods == 0);
     CHECK(fake_locked_mods == 0 && fake_mods == 0);
+    LOG_EMPTY(); // no Caps tap needed
 }
 
-static void test_no_caps_off_at_press(void) {
+// ---------------------------------------------------------------------------
+// Caps Lock escape at the PRESS of either thumb (operator rule, 2026-12-03),
+// through the physical-press observer.
+// ---------------------------------------------------------------------------
+static void test_caps_lock_on_thumb_rules(void) {
+    // Right thumb (no hold-on-press, retro tap in this fixture): tapped under
+    // Caps Lock it is an ordinary Enter, and Caps Lock and Caps Word stay on.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = fake_defer_led = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    LOG_EMPTY(); // nothing at the press: the Shift may still be used with a key
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 50);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 50));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x28");
+    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock && fake_caps_word && fake_mods == 0);
+    // Held alone past its term with Caps Lock on at the press: everything off,
+    // and the retro tap this key would otherwise give is suppressed.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = fake_defer_led = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    cmt_scan(300);
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 10);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 10));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x39");
+    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock && caps_word_off_count == 1 && fake_mods == 0); // tapped once; the stale LED is not believed
+    // The same isolated hold with Caps Lock OFF at the press is the retro tap.
+    cmt_reset();
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    cmt_scan(300);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 10));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x28");
+    // Left thumb tapped under Caps Lock: everything off, no Caps Word toggle.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = fake_defer_led = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    LOG_EMPTY();
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 50);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 50));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
+    CHECK(cmt_tap_count == 0 && cmt_mods_at_tapcode == 0 && fake_caps_lock && caps_word_off_count == 1 && fake_mods == 0); // tapped once; the stale LED is not believed
+    // Left thumb held with a key: untouched, however long the hold.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    CHECK(PRESS(KC_A, 9, 9, 30));
+    CHECK(fake_mods == MOD_BIT(KC_LSFT)); // shifted
+    CHECK(RELEASE(KC_A, 9, 9, 40));
+    cmt_scan(300);
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 10);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10));
+    LOG_EQUAL("MOD+0x02", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x02");
+    CHECK(fake_caps_lock && fake_caps_word && fake_mods == 0);
+    // …and with a click: untouched too.
+    cmt_reset();
+    fake_caps_lock = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    notifier_on_mouse_activity(0);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 40));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02");
+    CHECK(fake_caps_lock);
+    // Left thumb held alone: everything off.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    cmt_scan(300);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
+    CHECK(!fake_caps_lock && !fake_caps_word && cmt_tap_count == 0);
+    // Both thumbs under Caps Lock, inside the window: the real chord handler
+    // turns Caps Lock off — no Enter, no toggle.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 40);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 40));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 100);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 100));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 110);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 110));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x39");
+    CHECK(cmt_chord_count == 1 && cmt_tap_count == 0 && !fake_caps_lock && !fake_caps_word && fake_mods == 0);
+    // Caps Lock off: both thumbs exactly as before — Enter, and the Caps Word toggle.
+    cmt_reset();
+    fake_caps_word = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 50);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 50));
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 60);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 60));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 100);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 100));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x28", "MOD+0x02", "MOD-0x02", "TAP:tab_extract_combine");
+    CHECK(cmt_tap_count == 1);
+}
+
+static void test_caps_lock_state_is_pinned_at_the_press(void) {
+    // Through the real hook and routing. QMK holds a left-thumb press back
+    // behind a tap-hold key; a tap that met Caps Lock at its press is still
+    // "everything off, no Caps Word toggle" when routed late — even if Caps
+    // Lock went off by other means in the meantime.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    PHYS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    LOG_EMPTY();
+    fake_caps_lock = false; // the host turned Caps Lock off meanwhile
+    CHECK(!ROUTE_LATE(CAPS_WORD_TOGGLE, 4, 4, 0, 100));
+    CHECK(!ROUTE_LATE_UP(CAPS_WORD_TOGGLE, 4, 4, 120, 120));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02"); // the toggle is swallowed; nothing left to turn off
+    CHECK(cmt_tap_count == 0 && !fake_caps_word && fake_mods == 0);
+    // A right-thumb tap routed late is still an Enter; the same press released
+    // after its term is the way out instead.
     cmt_reset();
     fake_caps_lock = fake_defer_led = true;
-    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
-    CHECK(PRESS(KC_RSFT, 0, 0, 1)); // commits the thumb hold AND is a plain Shift
-    LOG_EQUAL("MOD+0x02", "KEY 0x00E5 down"); // nothing until a Shift is released alone
-    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 2));
-    CHECK(RELEASE(KC_RSFT, 0, 0, 3));
-    LOG_EQUAL("MOD+0x02", "KEY 0x00E5 down", "MOD-0x02", "TAPCODE 0x39", "KEY 0x00E5 up");
+    PHYS(THUMB_ENTER, 10, 2, 0);
+    CHECK(!ROUTE_LATE(THUMB_ENTER, 10, 2, 0, 100));
+    CHECK(!ROUTE_LATE_UP(THUMB_ENTER, 10, 2, 120, 120));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x28");
+    CHECK(fake_caps_lock && fake_mods == 0);
+    // The same press, released after its term, is the way out instead.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    PHYS(THUMB_ENTER, 10, 2, 0);
+    CHECK(!ROUTE_LATE(THUMB_ENTER, 10, 2, 0, 100));
+    CHECK(!ROUTE_LATE_UP(THUMB_ENTER, 10, 2, 200, 200));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x39");
+    CHECK(!fake_caps_lock && !fake_caps_word && fake_mods == 0);
+    // Rapid repeats while deliveries are queued: each press is judged by the
+    // Caps Lock state at ITS OWN press — and until the first release is
+    // routed, Caps Lock is still on.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    PHYS(CAPS_WORD_TOGGLE, 4, 4, 0);  // press #1 at 0: Caps Lock on → escapes
+    PHYS(CAPS_WORD_TOGGLE, 4, 4, 50); // press #2 at 50: Caps Lock still on → escapes too
+    CHECK(!ROUTE_LATE(CAPS_WORD_TOGGLE, 4, 4, 0, 90));
+    CHECK(!ROUTE_LATE_UP(CAPS_WORD_TOGGLE, 4, 4, 30, 91));
+    CHECK(!ROUTE_LATE(CAPS_WORD_TOGGLE, 4, 4, 50, 92));
+    CHECK(!ROUTE_LATE_UP(CAPS_WORD_TOGGLE, 4, 4, 80, 93));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39", "MOD+0x02", "MOD-0x02");
+    CHECK(cmt_tap_count == 0 && !fake_caps_lock && !fake_caps_word);
+    // At capacity (no slot to track the press): the right thumb taps
+    // naturally; the left thumb still escapes instead of toggling.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    fill_slots(8);
+    cmt_log_clear();
+    OBSERVE(THUMB_ENTER, 10, 2, 10);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 10));
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 20));
+    LOG_EQUAL("TAPCODE 0x28");
+    CHECK(fake_caps_lock && fake_caps_word);
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    fill_slots(8);
+    cmt_log_clear();
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 10);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 10));
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 20));
+    LOG_EQUAL("TAPCODE 0x39");
+    CHECK(cmt_tap_count == 0 && !fake_caps_lock && !fake_caps_word);
+    // The escape hatch while a left-thumb press is still queued: the reset
+    // must not let it surface as a Caps Word toggle when QMK finally routes it.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    PHYS(CAPS_WORD_TOGGLE, 4, 4, 0);
+    clear_all_options(0, NULL);
+    CHECK(!fake_caps_lock && !fake_caps_word);
+    CHECK(!ROUTE_LATE(CAPS_WORD_TOGGLE, 4, 4, 0, 60));
+    CHECK(!ROUTE_LATE_UP(CAPS_WORD_TOGGLE, 4, 4, 70, 71));
+    LOG_EQUAL("TAPCODE 0x39", "MOD+0x02", "MOD-0x02"); // swallowed; nothing left to turn off
+    CHECK(cmt_tap_count == 0 && !fake_caps_word && fake_mods == 0);
+    // A press QMK loses (observed, never routed) must not hand its identity
+    // over to a later press at the same position: only the timestamp tells
+    // them apart, and the later one met Caps Lock.
+    cmt_reset();
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0); // Caps Lock off: an ordinary press… never routed
+    fake_caps_lock = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 50); // …then one that met Caps Lock, same position
+    CHECK(!ROUTE_LATE(CAPS_WORD_TOGGLE, 4, 4, 50, 60));
+    CHECK(!ROUTE_LATE_UP(CAPS_WORD_TOGGLE, 4, 4, 80, 61));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
+    CHECK(cmt_tap_count == 0 && !fake_caps_lock && fake_mods == 0);
 }
 
-// ---------------------------------------------------------------------------
-// Follow-up (handoff §9 + operator rule change 2026-11-30): a Shift used ALONE
-// turns Caps Lock off, decided at its release; Shift + any other real key
-// (Shift+5, Shift+click…) leaves Caps Lock on.
-// ---------------------------------------------------------------------------
 static void test_plain_shift_alone_turns_caps_off(void) {
     cmt_reset();
     fake_caps_lock = fake_defer_led = true;
@@ -463,19 +704,18 @@ static void test_shift_with_real_key_keeps_caps_on(void) {
     // A custom hold-on-press Shift: the letter commits the hold and is shifted.
     cmt_reset();
     fake_caps_lock = true;
-    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    CHECK(!PRESS(EDGE_LSHIFT, 4, 4, 0));
     CHECK(PRESS(KC_A, 1, 1, 50));
     CHECK(RELEASE(KC_A, 1, 1, 60));
-    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 70));
+    CHECK(!RELEASE(EDGE_LSHIFT, 4, 4, 70));
     LOG_EQUAL("MOD+0x02", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x02");
     CHECK(fake_caps_lock && fake_mods == 0);
-    no_custom_mods();
     // A custom key TAPPED under a plain Shift is a real key too (Shift+Enter).
     cmt_reset();
     fake_caps_lock = true;
     CHECK(PRESS(KC_LSFT, 0, 0, 0));
-    CHECK(!PRESS(THUMB_ENTER, 10, 2, 10));
-    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 20));
+    CHECK(!PRESS(EDGE_ENTER, 10, 2, 10));
+    CHECK(!RELEASE(EDGE_ENTER, 10, 2, 20));
     cmt_log_clear();
     CHECK(RELEASE(KC_LSFT, 0, 0, 30));
     LOG_EQUAL("KEY 0x00E1 up");
@@ -498,16 +738,16 @@ static void test_shift_with_real_key_keeps_caps_on(void) {
     LOG_EQUAL("KEY 0x00E1 down", "KEY 0x00E1 up");
     CHECK(fake_caps_lock);
     // A custom Shift held in isolation turns Caps Lock off at its release;
-    // a quick tap of the same key (Enter) is not a Shift use at all.
+    // a quick tap of the same kind of key (Enter) is not a Shift use at all.
     cmt_reset();
     fake_caps_lock = true;
-    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
-    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 20));
+    CHECK(!PRESS(EDGE_ENTER, 10, 2, 0));
+    CHECK(!RELEASE(EDGE_ENTER, 10, 2, 20));
     CHECK(fake_caps_lock);
-    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    CHECK(!PRESS(EDGE_LSHIFT, 4, 4, 0));
     cmt_scan(300);
     CHECK(fake_caps_lock);
-    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10)); // held alone: Caps Lock off
+    CHECK(!RELEASE(EDGE_LSHIFT, 4, 4, 10)); // held alone: Caps Lock off
     CHECK(!fake_caps_lock && fake_mods == 0);
     no_custom_mods();
 }
@@ -542,7 +782,6 @@ static void test_caps_intent_survives_led_latency(void) { // review #14
 
 static void test_chord_toggles_caps_without_shift(void) { // review #13
     cmt_reset();
-    caps_word_off_count = 0;
     CHECK(PRESS(KC_LSFT, 0, 0, 0));
     CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 1));
     CHECK(!PRESS(THUMB_ENTER, 10, 2, 2));
@@ -594,9 +833,9 @@ static void test_early_hook_matches_dispatcher(void) {
     keyrecord_t key = {.event = {.key = {0, 0}, .type = KEY_EVENT, .time = fake_now, .pressed = true}};
     CHECK(process_record_user(KC_LSFT, &key));
     key.event = (keyevent_t){.key = {2, 10}, .type = KEY_EVENT, .time = fake_now, .pressed = true};
-    CHECK(!process_record_user(THUMB_ENTER, &key));
+    CHECK(!process_record_user(EDGE_ENTER, &key));
     key.event.pressed = false;
-    CHECK(!process_record_user(THUMB_ENTER, &key));
+    CHECK(!process_record_user(EDGE_ENTER, &key));
     key.event = (keyevent_t){.key = {0, 0}, .type = KEY_EVENT, .time = fake_now, .pressed = false};
     CHECK(process_record_user(KC_LSFT, &key));
     CHECK(fake_caps_lock);
@@ -604,10 +843,10 @@ static void test_early_hook_matches_dispatcher(void) {
     // Caps Lock off at its release, exactly as through the dispatcher alone.
     cmt_log_clear();
     key.event = (keyevent_t){.key = {4, 4}, .type = KEY_EVENT, .time = fake_now, .pressed = true};
-    CHECK(!process_record_user(CAPS_WORD_TOGGLE, &key));
+    CHECK(!process_record_user(EDGE_LSHIFT, &key));
     cmt_scan(300);
     key.event.pressed = false;
-    CHECK(!process_record_user(CAPS_WORD_TOGGLE, &key));
+    CHECK(!process_record_user(EDGE_LSHIFT, &key));
     LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
     CHECK(!fake_caps_lock && fake_mods == 0);
     no_custom_mods();
@@ -646,28 +885,243 @@ static void test_combo_keeps_independently_held_mod(void) { // review #16
     CHECK(fake_mods == 0);
 }
 
-// Still open (record pipeline / declaration surface): opt-in only.
-static void open_buffered_partner(void) {
+// ---------------------------------------------------------------------------
+// #15: a native tap-hold press is observed at its PHYSICAL time, before QMK's
+// tapping machinery delivers it.
+// ---------------------------------------------------------------------------
+static void test_buffered_partner_is_settled_at_its_press(void) {
+    const uint16_t bspc = RGUI_T(KC_BSPC);
+    // .hold_on_press = CMT_OFF: Alt tapped at t=10, before the partner, with
+    // no Alt on it. The scan at t=200 has nothing left to commit; the partner's
+    // late delivery repeats nothing.
     cmt_reset();
-    CHECK(!PRESS(EDGE_ALT, 0, 0, 0)); // no hold-on-press
-    // Native GUI/Backspace began tapping at t=10 and can remain undecided for
-    // 350 ms. At t=200 the scan has not seen that earlier press.
-    cmt_scan(TAPPING_TERM);
-    fake_now += 10;
-    keyrecord_t down = {.event = {.key = {1, 0}, .type = KEY_EVENT, .time = fake_now - 200, .pressed = true}, .tap = {.count = 1}};
-    CHECK(custom_mod_tap_process(RGUI_T(KC_BSPC), &down)); // delivered as tap at t=210
-    LOG_EQUAL("TAP:vim_command"); // should early-tap BEFORE the native action
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 0));
+    OBSERVE(bspc, 1, 0, 10); // QMK makes it tapping_key and may hold it for 350 ms
+    LOG_EQUAL("TAP:vim_command");
+    CHECK(cmt_mods_at_tap == 0 && cmt_last_tap_record.event.time == fake_now + 10 && cmt_last_tap_record.event.pressed == false);
+    cmt_scan(190);
+    LOG_EQUAL("TAP:vim_command");
+    CHECK(DELIVER_LATE(bspc, 1, 0, 10, 210)); // settled as a tap at t=210, event time 10
+    LOG_EQUAL("TAP:vim_command", "KEY 0x382A down");
+    CHECK(fake_mods == 0);
+    CHECK(!RELEASE(EDGE_ALT, 0, 0, 10)); // the physical release is consumed
+    LOG_EQUAL("TAP:vim_command", "KEY 0x382A down");
+    // Hold-on-press ON (lazy Alt): the hold is committed at the physical
+    // partner press, once; the modifier precedes the partner.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_CAPS_WORD, 0, 1, 0));
+    OBSERVE(bspc, 1, 0, 10);
+    LOG_EQUAL("MOD+0x04");
+    cmt_scan(190);
+    CHECK(DELIVER_LATE(bspc, 1, 0, 10, 210));
+    LOG_EQUAL("MOD+0x04", "KEY 0x382A down");
+    CHECK(fake_mods == MOD_BIT(KC_LALT));
+    CHECK(!RELEASE(EDGE_CAPS_WORD, 0, 1, 230));
+    LOG_EQUAL("MOD+0x04", "KEY 0x382A down", "MOD-0x04");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0); // nothing tapped in this scenario (each scenario resets the counter)
+    // Retro tap: a partner seen inside the term makes the release a hold only,
+    // before or after the scan committed the hold.
+    for (unsigned scanned = 0; scanned < 2; scanned++) {
+        cmt_reset();
+        CHECK(!PRESS(EDGE_RETRO, 2, 0, 0));
+        if (scanned) cmt_scan(200); // "MOD+0x40"
+        OBSERVE(KC_A, 1, 1, scanned ? 210 : 50);
+        CHECK(!RELEASE(EDGE_RETRO, 2, 0, 300));
+        CHECK(cmt_tap_count == 0 && fake_mods == 0);
+        LOG_EQUAL("MOD+0x40", "MOD-0x40");
+    }
 }
 
-int main(int argc, char **argv) {
-    if (argc == 2 && argv[1][0]) {
-        if (!strcmp(argv[1], "buffered-partner")) open_buffered_partner();
-        else {
-            printf("unknown or no longer open reproducer: %s\n", argv[1]);
-            return 2;
+static void test_older_custom_press_delivered_after_observation(void) {
+    // A custom key pressed BEFORE the partner but routed after it (both held
+    // back behind a tap-hold key): the partner's observation found no slot,
+    // so its delivery — not its observation — settles the late slot, by
+    // physical press order.
+    cmt_reset();
+    OBSERVE(EDGE_ALT, 0, 0, 0); // physically first, no slot yet
+    OBSERVE(KC_A, 1, 1, 10);    // the partner: nothing to settle at t=10
+    LOG_EMPTY();
+    CHECK(!DELIVER_LATE(EDGE_ALT, 0, 0, 0, 100)); // routed at t=100
+    LOG_EMPTY();
+    cmt_scan(0);
+    CHECK(DELIVER_LATE(KC_A, 1, 1, 10, 100)); // routed right after it
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down"); // tapped first, at the partner's physical time
+    CHECK(cmt_mods_at_tap == 0 && cmt_last_tap_record.event.time == fake_now + 10);
+    // Same shape with hold-on-press ON: the hold is committed before the partner.
+    cmt_reset();
+    OBSERVE(EDGE_CAPS_WORD, 0, 1, 0);
+    OBSERVE(KC_A, 1, 1, 10);
+    CHECK(!DELIVER_LATE(EDGE_CAPS_WORD, 0, 1, 0, 100));
+    LOG_EMPTY(); // lazy Alt: nothing until a decision
+    CHECK(DELIVER_LATE(KC_A, 1, 1, 10, 100));
+    LOG_EQUAL("MOD+0x04", "KEY 0x0004 down");
+    CHECK(fake_mods == MOD_BIT(KC_LALT));
+    CHECK(!RELEASE(EDGE_CAPS_WORD, 0, 1, 120));
+    LOG_EQUAL("MOD+0x04", "KEY 0x0004 down", "MOD-0x04");
+}
+
+static void test_late_partner_leaves_newer_keys_alone(void) {
+    // A NEWER custom key gets its slot between the partner's observation and
+    // its delivery: the stale partner must not interrupt or accompany it.
+    cmt_reset();
+    fake_caps_lock = true;
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 0)); // order 1 (unobserved delivery)
+    OBSERVE(KC_A, 1, 1, 10);          // order 2: settles the first key now
+    LOG_EQUAL("TAP:vim_command");
+    CHECK(!RELEASE(EDGE_ALT, 0, 0, 15));
+    CHECK(!PRESS(EDGE_LSHIFT, 4, 4, 20)); // order 3, reusing the freed slot
+    cmt_log_clear();
+    CHECK(DELIVER_LATE(KC_A, 1, 1, 10, 60));
+    LOG_EQUAL("KEY 0x0004 down");
+    cmt_slot_t *newer = live_slot(EDGE_LSHIFT);
+    CHECK(newer && newer->state == CMT_PENDING && !newer->interrupted && !newer->accompanied);
+    cmt_scan(400); // its own term decides it: an isolated hold
+    OBSERVE_UP(EDGE_LSHIFT, 4, 4, 0);
+    CHECK(!RELEASE(EDGE_LSHIFT, 4, 4, 10));
+    LOG_EQUAL("KEY 0x0004 down", "MOD-0x02", "TAPCODE 0x39"); // alone after all: Caps Lock off
+    CHECK(cmt_mods_at_tapcode == 0 && !fake_caps_lock && fake_mods == 0);
+    // Two different presses on the same tick: physical order, not the timestamp, decides.
+    for (unsigned partner_first = 0; partner_first < 2; partner_first++) {
+        cmt_reset();
+        if (partner_first) {
+            OBSERVE(KC_A, 1, 1, 0);
+            CHECK(!PRESS(EDGE_ALT, 0, 0, 0)); // unobserved delivery: a fresh, later order
+            CHECK(DELIVER_LATE(KC_A, 1, 1, 0, 5));
+            cmt_slot_t *alt = live_slot(EDGE_ALT);
+            CHECK(alt && !alt->interrupted && alt->state == CMT_PENDING);
+            OBSERVE_UP(EDGE_ALT, 0, 0, 0);
+            CHECK(!RELEASE(EDGE_ALT, 0, 0, 20));
+            LOG_EQUAL("KEY 0x0004 down", "TAP:vim_command");
+        } else {
+            OBSERVE(EDGE_ALT, 0, 0, 0);
+            CHECK(!PRESS(EDGE_ALT, 0, 0, 0));
+            OBSERVE(KC_A, 1, 1, 0);
+            CHECK(DELIVER_LATE(KC_A, 1, 1, 0, 5));
+            LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down");
         }
-        return cmt_report(argv[1]);
     }
+    // Press order wraps like the timers do: an older buffered press is still
+    // the older one across the counter's wrap.
+    cmt_reset();
+    cmt_press_order = 0xFFFE;
+    OBSERVE(EDGE_ALT, 0, 0, 0); // order 0xFFFF
+    OBSERVE(KC_A, 1, 1, 10);    // order 0
+    CHECK(!DELIVER_LATE(EDGE_ALT, 0, 0, 0, 100));
+    CHECK(DELIVER_LATE(KC_A, 1, 1, 10, 100));
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down");
+}
+
+static void test_observation_matches_delivery(void) {
+    const uint16_t bspc = RGUI_T(KC_BSPC);
+    // Observed AND delivered: one settlement, whichever kind of key.
+    const uint16_t kinds[3] = { KC_A, bspc, KC_BSPC };
+    for (unsigned i = 0; i < 3; i++) {
+        cmt_reset();
+        CHECK(!PRESS(EDGE_CAPS_WORD, 0, 1, 0));
+        OBSERVE(kinds[i], 1, 0, 10);
+        CHECK(PRESS(kinds[i], 1, 0, 10));
+        char down[24];
+        snprintf(down, sizeof down, "KEY 0x%04X down", kinds[i]);
+        LOG_EQUAL("MOD+0x04", down); // logged as the plain keycode it is
+        CHECK(fake_mods == MOD_BIT(KC_LALT));
+        CHECK(!RELEASE(EDGE_CAPS_WORD, 0, 1, 30));
+        LOG_EQUAL("MOD+0x04", down, "MOD-0x04");
+    }
+    // An encoder press, observed then delivered, holds pending keys once.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_CAPS_WORD, 0, 1, 0));
+    keyrecord_t enc = { 0 };
+    enc.event.key = (keypos_t){ 0, 254 };
+    enc.event.type = ENCODER_CW_EVENT;
+    enc.event.pressed = true;
+    enc.event.time = fake_now + 20;
+    fake_now += 20;
+    custom_mod_tap_observe(KC_A, &enc);
+    CHECK(custom_mod_tap_process(KC_A, &enc));
+    LOG_EQUAL("MOD+0x04");
+    CHECK(!RELEASE(EDGE_CAPS_WORD, 0, 1, 0));
+    LOG_EQUAL("MOD+0x04", "MOD-0x04");
+    // Unobserved deliveries keep the delivery-time rule: an observed press
+    // consumes its ticket; a replay with the same identity gets none.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    CHECK(PRESS(KC_A, 1, 1, 10));
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down");
+    CHECK(PRESS(KC_A, 1, 1, 10)); // same position and time as the consumed ticket
+    CHECK(!cmt_replay_delivery());
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down", "KEY 0x0004 down");
+    CHECK(!RELEASE(EDGE_ALT, 0, 0, 15)); // the early-tapped key's physical release
+    cmt_log_clear();
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 20));
+    CHECK(PRESS(KC_A, 1, 1, 30)); // no ticket: the plain delivery-time pass
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down");
+    // Ticks are ignored, and a ticket that is never routed ages out.
+    cmt_reset();
+    keyrecord_t tick = {.event = {.key = {1, 1}, .type = TICK_EVENT, .time = fake_now, .pressed = true}};
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 0));
+    custom_mod_tap_observe(KC_A, &tick);
+    LOG_EMPTY();
+    cmt_scan(TAPPING_TERM);
+    LOG_EQUAL("MOD+0x04"); // held by its own term: the tick settled nothing
+    OBSERVE(KC_A, 1, 1, 0);
+    fake_now += 2500;
+    CHECK(PRESS(KC_A, 1, 1, 0)); // a different press at the same position and time: no stale ticket
+    LOG_EQUAL("MOD+0x04", "KEY 0x0004 down");
+}
+
+static void test_vetoed_press_still_settles_at_observation(void) {
+    // A key the keymap consumes before the late hook (Vim mode) still counts
+    // as a partner — at its physical press.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_ALT, 0, 0, 0));
+    veto_press = true;
+    PHYS(KC_A, 1, 1, 10);
+    CHECK(!ROUTE(KC_A, 1, 1, 10)); // vetoed downstream: never reaches the late hook
+    veto_press = false;
+    LOG_EQUAL("TAP:vim_command");
+    CHECK(!RELEASE(EDGE_ALT, 0, 0, 20));
+    LOG_EQUAL("TAP:vim_command");
+    // The ticket was consumed at routing entry even though the press was vetoed.
+    CHECK(PRESS(KC_A, 1, 1, 10)); // a replay of the same identity: no ticket left
+    LOG_EQUAL("TAP:vim_command", "KEY 0x0004 down");
+}
+
+static void test_chord_intact_under_observation(void) {
+    // Observing a CUSTOM press logs nothing and settles nothing: the chord
+    // check still runs first at delivery.
+    for (unsigned right_first = 0; right_first < 2; right_first++) {
+        cmt_reset();
+        fake_caps_word = true;
+        uint16_t first = right_first ? THUMB_ENTER : CAPS_WORD_TOGGLE, second = right_first ? CAPS_WORD_TOGGLE : THUMB_ENTER;
+        uint8_t fr = right_first ? 10 : 4, fc = right_first ? 2 : 4, sr = right_first ? 4 : 10, sc = right_first ? 4 : 2;
+        char minus[16];
+        snprintf(minus, sizeof minus, "MOD-0x%02X", right_first ? 0x20 : 0x02);
+        OBSERVE(first, fr, fc, 0);
+        LOG_EMPTY();
+        CHECK(!PRESS(first, fr, fc, 0));
+        OBSERVE(second, sr, sc, 60);
+        cmt_log_clear();
+        CHECK(!PRESS(second, sr, sc, 60));
+        LOG_EQUAL(minus, "TAPCODE 0x39");
+        CHECK(cmt_mods_at_chord == 0 && cmt_chord_count == 1 && !fake_caps_word);
+        OBSERVE_UP(second, sr, sc, 100);
+        CHECK(!RELEASE(second, sr, sc, 100));
+        OBSERVE_UP(first, fr, fc, 110);
+        CHECK(!RELEASE(first, fr, fc, 110));
+        CHECK(cmt_tap_count == 0 && fake_mods == 0);
+    }
+    // The edge pair, with its declared 65535 ms term, across the timer wrap.
+    cmt_reset();
+    fake_now = 0xFFF0;
+    OBSERVE(EDGE_MAX, 0, 0, 0);
+    CHECK(!PRESS(EDGE_MAX, 0, 0, 0));
+    OBSERVE(EDGE_MAX_PARTNER, 0, 1, 65534);
+    CHECK(!PRESS(EDGE_MAX_PARTNER, 0, 1, 65534));
+    CHECK(cmt_chord_count == 1);
+}
+
+int main(void) {
     test_duplicate_press();
     test_exhausted_tap_owns_position();
     test_chord_at_capacity();
@@ -685,7 +1139,8 @@ int main(int argc, char **argv) {
     test_caps_off_masks_weak_shift();
     test_caps_word_callback_keeps_other_holds();
     test_oneshot_caps_off_and_reset();
-    test_no_caps_off_at_press();
+    test_caps_lock_on_thumb_rules();
+    test_caps_lock_state_is_pinned_at_the_press();
     test_plain_shift_alone_turns_caps_off();
     test_shift_with_real_key_keeps_caps_on();
     test_caps_intent_survives_led_latency();
@@ -693,5 +1148,11 @@ int main(int argc, char **argv) {
     test_owned_release_beats_earlier_veto();
     test_early_hook_matches_dispatcher();
     test_combo_keeps_independently_held_mod();
+    test_buffered_partner_is_settled_at_its_press();
+    test_older_custom_press_delivered_after_observation();
+    test_late_partner_leaves_newer_keys_alone();
+    test_observation_matches_delivery();
+    test_vetoed_press_still_settles_at_observation();
+    test_chord_intact_under_observation();
     return cmt_report("custom_mod_tap (review)");
 }

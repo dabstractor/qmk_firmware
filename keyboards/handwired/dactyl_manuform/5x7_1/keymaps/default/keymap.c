@@ -379,19 +379,38 @@ DEFINE_ENCODER_PAIRS({ });
 //     .hold_on_press = CMT_OFF        tap fires immediately BEFORE the other key
 //     .retro = CMT_ON                 an isolated long press still taps on release
 //     .eager = CMT_ON / CMT_OFF       modifier live from key-down, or only on hold
-//     CMT_SET(.chord_with = KEY, .chord = fn [, .chord_term = 90])
-//                                      both keys down together (the second pressed while
-//                                      the first is still pending, within the window
-//                                      measured from the first press) run `fn` once —
-//                                      no tap, no hold, either release order. Declare
-//                                      it on ONE of the two rows.
+//     .caps_escape = CMT_ON           Caps Lock escape. With the host's Caps Lock
+//                                      on at the press, this key released BY
+//                                      ITSELF (no other key or click in between)
+//                                      turns Caps Lock AND Caps Word off. A Shift
+//                                      used WITH a key (Shift+1 = !) or a click
+//                                      leaves Caps Lock alone. Nothing is sent:
+//                                      hold past the tapping term, release, done.
+//     .caps_escape_tap = CMT_ON        …and a QUICK tap escapes the same way
+//                                      instead of running its tap action. Leave it
+//                                      out when the tap must stay natural: Enter
+//                                      stays Enter, and Caps Lock stays on for it
+//                                      (multi-line CAPS). Hold the key alone to escape.
+//
+// Chords, one row per pair (CUSTOM_MOD_TAP_CHORDS below):
+//   X(first, second, handler[, chord_term_ms])
+//     both keys down together (the second pressed while the first is still
+//     pending, within chord_term of the first press; default 90) run `handler`
+//     once — no tap, no hold, either release order, either press order. Each
+//     key may belong to at most one pair, and both must be CUSTOM_MOD_TAPS rows
+//     or the build fails.
 //   THUMB_ENTER (right thumb Shift/Enter) is a custom binding so it can chord
 //   with the left thumb Shift; its tap is Enter, its hold right Shift.
 //
 // Global rules (machinery, not per key): touching any Shift key — a Shift hold
-// here or a plain Shift key — turns the host's Caps Lock off. Leader SPACE
-// (to_default_layer) is the escape hatch: default layer, Vim off, Caps Word
+// here or a plain Shift key — turns the host's Caps Lock off when that Shift is
+// released without any other real key having been used. Leader SPACE
+// (clear_all_options) is the escape hatch: default layer, Vim off, Caps Word
 // off, Caps Lock off, every custom hold and modifier released.
+//   Every physical key record is seen at its press by pre_process_record_kb()
+//   (bottom of this file), before QMK can buffer a tap-hold key: a partner
+//   press counts at the moment it physically happens, and the Caps escape above
+//   cannot be delayed into an accidental Enter.
 //   A duplicate name, a non-modifier hold, an unknown setting, or true/false
 //   where CMT_ON/CMT_OFF belongs fails the build. Permissive hold is not
 //   available for custom keys yet (build error).
@@ -400,10 +419,11 @@ DEFINE_ENCODER_PAIRS({ });
 //   with .term, .hold_on_press, .permissive, .retro, .speculative.
 //   Unlisted keys use QMK's defaults.
 // ============================================================================
+// CAPS_WORD_TOGGLE is the left thumb Shift: tap toggles Caps Word, hold left Shift.
 #define CUSTOM_MOD_TAPS(X)                        \
-    X(TERM_TOGGLE,       KC_LGUI, term_toggle)     \
+    X(TERM_TOGGLE,       KC_LGUI, term_toggle, CMT_SET(.eager = CMT_ON)) /* operator 2026-11-30: WM key — GUI live from key-down */ \
     X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
-    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = THUMB_ENTER, .chord = caps_lock_chord, .chord_term = 90)) \
+    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle, CMT_SET(.caps_escape = CMT_ON, .caps_escape_tap = CMT_ON)) \
     X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
     X(BROWSER_URL_BAR,   KC_LCTL, browser_url_bar)  \
     X(TAB_EXTRACT,       KC_RALT, tab_extract_combine) \
@@ -418,7 +438,12 @@ DEFINE_ENCODER_PAIRS({ });
     X(VIM_BUFFERS,       KC_LCTL, vim_buffers)     \
     X(VIM_TAB_LEADER,    KC_RALT, vim_tab_leader)  \
     X(VLC_START_STOP,    KC_LCTL, vlc_start_stop) \
-    X(THUMB_ENTER,       KC_RSFT, thumb_enter, CMT_SET(.term = TAPPING_TERM - 25))
+    X(THUMB_ENTER,       KC_RSFT, thumb_enter, CMT_SET(.term = TAPPING_TERM - 25, .caps_escape = CMT_ON))
+
+// Both thumb Shifts together: toggle Caps Lock (and turn Caps Word off first) —
+// from Caps Lock ON that turns it off.
+#define CUSTOM_MOD_TAP_CHORDS(X) \
+    X(CAPS_WORD_TOGGLE, THUMB_ENTER, caps_lock_chord, 90)
 
 #define NATIVE_TAP_HOLD(X) \
     X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
@@ -519,6 +544,17 @@ bool process_custom_key_user(uint16_t keycode, keyrecord_t *record) {
 }
 
 extern void check_vim_lazy_insert(void);
+
+// Every physical key record at its PHYSICAL time, before QMK's tapping
+// machinery can buffer it (a native tap-hold press may otherwise reach the
+// keymap only when it settles, long after it was pressed). The custom tap/hold
+// machinery settles its pending keys on a partner press right here, and a
+// key opted into .caps_escape notes whether Caps Lock is on at its press.
+// Never consumes: QMK processes the record as usual.
+bool pre_process_record_kb(uint16_t keycode, keyrecord_t *record) {
+    custom_mod_tap_observe(keycode, record);
+    return pre_process_record_user(keycode, record); // keep the rest of the pre-process chain
+}
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 #ifdef CONSOLE_ENABLE // Logging

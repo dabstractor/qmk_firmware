@@ -99,7 +99,7 @@ void clear_all_options(uint16_t keycode, keyrecord_t *record);
 
 // No-arg helper, callable by name from SL_FN/LL_FN like any handler.
 void send_tmux_leader(void);
-// Chord action for CUSTOM_MOD_TAPS rows (.chord = …): both thumb Shifts.
+// Chord action for CUSTOM_MOD_TAP_CHORDS rows in keymap.c: both thumb Shifts.
 void caps_lock_chord(void);
 
 // Caps Lock taps from the custom tap/hold machinery (custom_mod_map.c), sent
@@ -109,8 +109,12 @@ void custom_mod_tap_caps_toggle(void);
 bool custom_mod_tap_caps_lock_off(void);
 
 // ---- Custom tap/hold machinery (custom_mod_map.c) ----------------------------
-// Escape hatch used by to_default_layer(): forget pending taps, release custom holds.
+// Escape hatch used by clear_all_options() (leader SPACE): forget pending taps, release custom holds.
 void custom_mod_tap_reset(void);
+// Physical-press observer behind pre_process_record_kb() in keymap.c: sees every
+// record at its physical time, before QMK's tapping machinery may buffer it.
+// Never consumes; QMK processes the record as usual.
+void custom_mod_tap_observe(uint16_t keycode, keyrecord_t *record);
 
 // ---- Leader callback interface ---------------------------------------------
 // SL_FN/LL_FN (super_leader.def / leader_layers.def) accept any handler by

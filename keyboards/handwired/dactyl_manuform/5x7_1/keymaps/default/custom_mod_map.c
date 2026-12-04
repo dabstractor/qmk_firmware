@@ -16,10 +16,19 @@
 //                       retro hold (no other press, no mouse activity)
 //   TAPPED ── release ─► consumed silently (the tap already ran)
 //
-// Chord (declared on ONE row, see custom_mod_tap_settings_t): when the partner
-// key is pressed while this key is still PENDING and within the chord window,
-// both keys become CHORDED — no tap, no hold, their modifiers are removed and
+// Chord (one row per pair in CUSTOM_MOD_TAP_CHORDS): when the partner key is
+// pressed while this key is still PENDING and within the chord window, both
+// keys become CHORDED — no tap, no hold, their modifiers are removed and
 // the chord handler runs once; both releases are then consumed silently.
+//
+// Physical observation (keymap.c pre_process_record_kb → custom_mod_tap_observe):
+// every press is seen at its PHYSICAL time, before QMK's tapping machinery may
+// buffer it. A non-custom press settles pending keys right then (a buffered
+// native tap-hold must not wait for its delivery), and a key opted into
+// .caps_escape remembers that Caps Lock was ON at its press, so that its
+// release by itself can turn both Caps modes off.
+// Slots carry the physical press order, so a late delivery never re-settles a
+// key or touches one that was pressed after it.
 //
 // Modifiers are REAL mod bits (register_mods/unregister_mods), never weak
 // mods: action_exec() clears weak mods on every press. Ownership of a bit is
@@ -77,15 +86,12 @@ typedef struct {
     cmt_tri_t hold_on_press; // inherit = on (legacy custom behaviour)
     cmt_tri_t retro;         // inherit = off
     cmt_tri_t eager;         // inherit = Ctrl/Shift live from key-down, GUI/Alt lazy
-
-    // Chord with another custom mod-tap, declared on ONE of the two rows only.
-    // All zero/NULL (the default) = no chord.
-    uint16_t        chord_with;  // partner binding (its keycode name)
-    uint16_t        chord_term; // ms window measured from the first press; 0 = CMT_CHORD_TERM_DEFAULT
-    plain_handler_t chord;      // runs once when the chord fires, after both keys' modifiers are removed
+    cmt_tri_t caps_escape;      // inherit = off: Caps Lock on at the press, released BY ITSELF → Caps Lock and Caps Word off
+    cmt_tri_t caps_escape_tap;   // inherit = off: …and a QUICK tap escapes the same way instead of running its tap action
 } custom_mod_tap_settings_t; // No `permissive` member on purpose: opting a custom
                              // key into permissive hold is a build error until the
-                             // ordered-dispatch tier lands.
+                             // ordered-dispatch tier lands. Chords are not a
+                             // setting: they are declared in CUSTOM_MOD_TAP_CHORDS.
 
 #define CMT_CHORD_TERM_DEFAULT 90
 
@@ -122,6 +128,41 @@ POLICY_DECLARE_UNIQUE(cmt_declarations_unique, CMT_CASE, CUSTOM_MOD_TAPS)
 
 #define CMT_COUNT (sizeof(CUSTOM_MOD_TAP_TABLE) / sizeof(CUSTOM_MOD_TAP_TABLE[0]))
 
+// ---- Chords — generated from CUSTOM_MOD_TAP_CHORDS(X) in keymap.c ----------
+// One row per pair: X(first, second, handler[, chord_term_ms]). Both endpoint
+// names reach the preprocessor directly here, so a chord naming a key without
+// a CUSTOM_MOD_TAPS row, a key used in two pairs, a self-pair or a
+// wrong-shaped handler fails the build instead of silently never firing.
+#define CMT_TYPEDEF_BINDING(name_, ...) typedef char name_##_is_declared_in_CUSTOM_MOD_TAPS[1];
+CUSTOM_MOD_TAPS(CMT_TYPEDEF_BINDING) // one 1-byte type per binding: the membership proof
+
+typedef struct {
+    uint16_t        a, b; // the two CUSTOM_MOD_TAPS names; either press order fires
+    plain_handler_t run;  // runs once when the chord fires
+    uint16_t        term; // ms window measured from the first press; 0 = CMT_CHORD_TERM_DEFAULT
+} cmt_chord_t;
+
+#define CMT_CHORD(fn_) _Generic((fn_), plain_handler_t: (fn_)) // a wrong shape fails the build
+#define CMT_CHORD_ROW_4(a_, b_, fn_, term_) { a_, b_, CMT_CHORD(fn_), term_ },
+#define CMT_CHORD_ROW_3(a_, b_, fn_)        { a_, b_, CMT_CHORD(fn_), 0 },
+#define CMT_CHORD_ROW_N(_1, _2, _3, _4, N_, ...) N_
+#define CMT_CHORD_ROW(...) CMT_CHORD_ROW_N(__VA_ARGS__, CMT_CHORD_ROW_4, CMT_CHORD_ROW_3, )(__VA_ARGS__)
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wmissing-braces"
+// The trailing sentinel keeps an empty list a one-row table.
+static const cmt_chord_t CMT_CHORD_TABLE[] = { CUSTOM_MOD_TAP_CHORDS(CMT_CHORD_ROW) { 0, 0, NULL, 0 } };
+#pragma GCC diagnostic pop
+#define CMT_CHORD_COUNT (sizeof(CMT_CHORD_TABLE) / sizeof(CMT_CHORD_TABLE[0]) - 1)
+
+// A missing binding fails as "'NAME_is_declared_in_CUSTOM_MOD_TAPS' undeclared".
+#define CMT_NEED_BINDING(name_) (sizeof(name_##_is_declared_in_CUSTOM_MOD_TAPS) == 1)
+#define CMT_CHORD_MEMBER_CHECK(a_, b_, ...) \
+    _Static_assert(CMT_NEED_BINDING(a_) && CMT_NEED_BINDING(b_), "CUSTOM_MOD_TAP_CHORDS: both endpoints must be CUSTOM_MOD_TAPS names");
+CUSTOM_MOD_TAP_CHORDS(CMT_CHORD_MEMBER_CHECK)
+#define CMT_CHORD_ENDPOINT_CASE(a_, b_, ...) case a_: case b_:
+POLICY_DECLARE_UNIQUE(cmt_chord_endpoints_unique, CMT_CHORD_ENDPOINT_CASE, CUSTOM_MOD_TAP_CHORDS)
+
 static const custom_mod_tap_t *custom_mod_tap_lookup(uint16_t keycode) {
     for (size_t i = 0; i < CMT_COUNT; i++) {
         if (CUSTOM_MOD_TAP_TABLE[i].keycode == keycode) return &CUSTOM_MOD_TAP_TABLE[i];
@@ -150,6 +191,12 @@ static bool cmt_retro(const custom_mod_tap_t *binding, const keyrecord_t *releas
 static bool cmt_eager(const custom_mod_tap_t *binding, const keyrecord_t *press) {
     (void)press;
     return cmt_tri(binding->settings.eager, cmt_legacy_eager(binding->mod));
+}
+static bool cmt_caps_escape(const custom_mod_tap_t *binding) {
+    return cmt_tri(binding->settings.caps_escape, false);
+}
+static bool cmt_caps_escape_tap(const custom_mod_tap_t *binding) {
+    return cmt_tri(binding->settings.caps_escape_tap, false);
 }
 
 // Tapping term of a custom key, or 0 if `keycode` is not one (per_key_settings.c
@@ -189,6 +236,9 @@ typedef struct {
     bool                    interrupted; // another press or host mouse activity since press
     bool                    owns_mod;    // this slot holds a reference on its modifier bit
     bool                    accompanied; // a real key (not a modifier) was used while it was down
+    bool                    escape;      // Caps Lock was on at the press of a .caps_escape key: released alone, both Caps modes go off
+    uint16_t                press_order; // physical press order of this key (cmt_press_order)
+    uint16_t                gen;         // allocation serial (cmt_slot_gen): distinguishes reuse of this slot
 } cmt_slot_t;
 
 static cmt_slot_t cmt_slots[CUSTOM_MOD_TAP_SLOTS];
@@ -368,6 +418,132 @@ static bool cmt_timed_out(const cmt_slot_t *slot, uint32_t now) {
     return now - slot->pressed_at >= cmt_term(slot->binding, &slot->press);
 }
 
+// ---- Physical observation (pre-process hook) ---------------------------------
+// QMK may hold a press back — a native tap-hold becomes `tapping_key` and is
+// delivered only when it settles — so "no event reached the dispatcher" is not
+// "no other key was pressed". keymap.c routes every physical record through
+// custom_mod_tap_observe() before that can happen. Each observed press gets a
+// ticket with its identity and physical press order; the dispatcher takes the
+// ticket when that press is finally routed.
+//
+// The table only needs to cover what QMK can hold back at once: the waiting
+// buffer (WAITING_BUFFER_SIZE), the tapping key and the record in flight. A
+// ticket that is never routed (lost upstream) ages out on the expanded
+// timeline, far beyond any tapping term a press can be held for, so a retired
+// ticket is never matched by its 16-bit timestamp alone.
+
+#define CMT_TICKETS 12
+#define CMT_TICKET_MAX_AGE 2000 // ms
+
+typedef struct {
+    keyevent_t event;    // identity: type, position, 16-bit time (as QMK stamps it)
+    uint32_t   seen_at;  // physical press time on the scan clock, for ageing
+    uint16_t   order;    // physical press order (cmt_press_order)
+    uint16_t   seen_gen; // last slot allocation (cmt_slot_gen) at observation
+    bool       used;
+    bool       partner;  // a non-custom press: slots existing at its observation were settled then
+    bool       escape;   // pinned at press: Caps Lock was on and the key has .caps_escape
+} cmt_ticket_t;
+
+static cmt_ticket_t cmt_tickets[CMT_TICKETS];
+static uint16_t     cmt_press_order; // last issued physical press order
+static uint16_t     cmt_slot_gen;    // last issued slot allocation serial
+
+// One routed record's observation, taken at the first routing entry (the early
+// hook) and consumed by the late one.
+typedef struct {
+    keyevent_t   event;
+    cmt_ticket_t ticket;
+    bool         valid;
+    bool         settled; // a partner: its late-delivery pass has run
+} cmt_ctx_t;
+static cmt_ctx_t cmt_ctx;
+
+static bool cmt_same_event(keyevent_t a, keyevent_t b) {
+    return a.type == b.type && a.key.row == b.key.row && a.key.col == b.key.col && a.time == b.time;
+}
+
+// Oldest matching live ticket (identical identities are physically impossible;
+// FIFO keeps even that safe). Expired tickets are retired on the way.
+static cmt_ticket_t *cmt_ticket_find(keyevent_t event) {
+    uint32_t      now   = timer_read32();
+    cmt_ticket_t *found = NULL;
+    for (uint8_t i = 0; i < CMT_TICKETS; i++) {
+        cmt_ticket_t *t = &cmt_tickets[i];
+        if (!t->used) continue;
+        if (now - t->seen_at > CMT_TICKET_MAX_AGE) {
+            t->used = false;
+            continue;
+        }
+        if (cmt_same_event(t->event, event) && (!found || (int16_t)(t->order - found->order) < 0)) found = t;
+    }
+    return found;
+}
+
+// A free entry, else the oldest expired one, else the oldest without a pinned
+// escape, else the oldest. Never NULL: a full table degrades to an overwritten
+// ticket, never to an unobserved press.
+static cmt_ticket_t *cmt_ticket_entry(void) {
+    uint32_t      now    = timer_read32();
+    cmt_ticket_t *stale = NULL, *oldest = NULL;
+    for (uint8_t i = 0; i < CMT_TICKETS; i++) {
+        cmt_ticket_t *t = &cmt_tickets[i];
+        if (!t->used) return t;
+        if (!oldest || (int16_t)(t->order - oldest->order) < 0) oldest = t;
+        if (!t->escape && now - t->seen_at > CMT_TICKET_MAX_AGE && (!stale || (int16_t)(t->order - stale->order) < 0)) stale = t;
+    }
+    if (stale) return stale;
+    for (uint8_t i = 0; i < CMT_TICKETS; i++) { // oldest without a pinned escape
+        cmt_ticket_t *t = &cmt_tickets[i];
+        if (!t->escape && (!stale || (int16_t)(t->order - stale->order) < 0)) stale = t;
+    }
+    return stale ? stale : oldest;
+}
+
+static cmt_ticket_t *cmt_ticket_issue(keyevent_t event) {
+    cmt_ticket_t *t = cmt_ticket_entry();
+    *t = (cmt_ticket_t){.event = event, .seen_at = timer_read32(), .order = ++cmt_press_order, .seen_gen = cmt_slot_gen, .used = true};
+    return t;
+}
+
+static bool cmt_ticket_take(keyevent_t event, cmt_ticket_t *out) {
+    cmt_ticket_t *t = cmt_ticket_find(event);
+    if (!t) return false;
+    *out    = *t;
+    t->used = false;
+    return true;
+}
+
+// Repeat Key / Alternate Repeat Key replay through process_record() with the
+// invoking event's own position and time: that synthetic delivery must not
+// take the physical press's ticket.
+static bool cmt_replay_delivery(void) {
+#ifdef REPEAT_KEY_ENABLE
+    return get_repeat_key_count() != 0;
+#else
+    return false;
+#endif
+}
+
+// The observation for the record being routed, if it was observed. Takes the
+// ticket at most once per record: the early hook calls it first and the late
+// hook reuses the result. Unobserved records (synthetic, replayed, or routed
+// without the hook) keep the delivery-time behaviour.
+static void cmt_context_take(keyevent_t event) {
+    if (cmt_replay_delivery()) {
+        cmt_ctx.valid = false;
+        return;
+    }
+    if (cmt_ctx.valid && cmt_same_event(cmt_ctx.event, event)) return;
+    cmt_ctx.valid = false;
+    cmt_ticket_t t;
+    if (!cmt_ticket_take(event, &t)) return;
+    cmt_ctx.ticket  = t;
+    cmt_ctx.event   = event;
+    cmt_ctx.valid   = true;
+    cmt_ctx.settled = false;
+}
+
 // ---- Settlement --------------------------------------------------------------
 
 static void cmt_commit_hold(cmt_slot_t *slot, cmt_hold_t why) {
@@ -408,11 +584,17 @@ static keyrecord_t cmt_early_release(const cmt_slot_t *slot, uint16_t now) {
 // regardless of the opt-out. Every pending key is marked interrupted, which
 // is what cancels a later retro tap. `real`: a real key (or mouse activity),
 // which also counts for the Caps Lock rule.
-static void cmt_other_press(uint32_t now, cmt_hold_t why, bool real) {
-    if (real) cmt_accompany();
+// `since`: the partner was already OBSERVED at its physical press time (see
+// Physical observation): the slots that existed then were settled at that
+// moment, so its late delivery only settles a slot allocated since, for a key
+// physically pressed before the partner — never a newer key, never twice.
+static void cmt_other_press_since(uint32_t now, cmt_hold_t why, bool real, const cmt_ticket_t *since) {
+    if (real && !since) cmt_accompany();
     for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
         cmt_slot_t *slot = &cmt_slots[i];
+        if (since && !((int16_t)(slot->gen - since->seen_gen) > 0 && (int16_t)(slot->press_order - since->order) < 0)) continue;
         if (slot->state == CMT_FREE || slot->state == CMT_TAPPED || slot->state == CMT_CHORDED) continue;
+        if (real) slot->accompanied = true;
         slot->interrupted = true; // also for a hold the scan already committed: it is no longer isolated
         if (slot->state == CMT_HELD) continue;
         if (why == CMT_HOLD_MOUSE || cmt_hold_on_press(slot->binding, &slot->press) || cmt_timed_out(slot, now)) {
@@ -422,6 +604,10 @@ static void cmt_other_press(uint32_t now, cmt_hold_t why, bool real) {
             cmt_run_tap(slot, CMT_TAPPED, &release);
         }
     }
+}
+
+static void cmt_other_press(uint32_t now, cmt_hold_t why, bool real) {
+    cmt_other_press_since(now, why, real, NULL);
 }
 
 static cmt_slot_t *cmt_slot_at(keyevent_t event) {
@@ -442,12 +628,22 @@ static cmt_slot_t *cmt_free_slot(void) {
     return NULL;
 }
 
+// A non-custom press seen at its physical time: settle every pending key
+// exactly as its delivery would have (hold-on-press, early tap, or
+// interrupted) and apply the plain-Shift accompaniment rule. The key's own
+// slot/modifier bookkeeping stays with the dispatcher at delivery.
+static void cmt_note_other_press(uint16_t keycode, uint32_t now) {
+    cmt_other_press(now, CMT_HOLD_OTHER_PRESS, !IS_MODIFIER_KEYCODE(keycode_config(keycode)));
+}
+
 // ---- Chord -------------------------------------------------------------------
 
-// The row that declares a chord with `keycode` as its partner, or NULL.
-static const custom_mod_tap_t *cmt_chord_owner(uint16_t keycode) {
-    for (size_t i = 0; i < CMT_COUNT; i++) {
-        if (CUSTOM_MOD_TAP_TABLE[i].settings.chord_with == keycode) return &CUSTOM_MOD_TAP_TABLE[i];
+// The pair `keycode` belongs to, or NULL. (Pointer bounds: an empty list makes
+// the row count the constant 0, which an index loop cannot compare without
+// a tautological unsigned `< 0`.)
+static const cmt_chord_t *cmt_chord_for(uint16_t keycode) {
+    for (const cmt_chord_t *pair = CMT_CHORD_TABLE, *end = CMT_CHORD_TABLE + CMT_CHORD_COUNT; pair != end; pair++) {
+        if (pair->a == keycode || pair->b == keycode) return pair;
     }
     return NULL;
 }
@@ -460,10 +656,6 @@ static cmt_slot_t *cmt_pending_slot_for(uint16_t keycode) {
     return NULL;
 }
 
-static uint16_t cmt_chord_term(const custom_mod_tap_t *owner) {
-    return owner->settings.chord_term ? owner->settings.chord_term : CMT_CHORD_TERM_DEFAULT;
-}
-
 // `binding` was just pressed. If it halves a declared chord whose other half is
 // still pending (pressed, undecided, inside the chord window measured from ITS
 // press), the chord fires: the partner's modifier goes first, this key never
@@ -471,15 +663,16 @@ static uint16_t cmt_chord_term(const custom_mod_tap_t *owner) {
 // as CHORDED. A first key that was already released (a roll), tapped early or
 // timed out into a hold is not pending, so it never chords.
 static bool cmt_try_chord(const custom_mod_tap_t *binding, keyrecord_t *record, uint32_t now) {
-    const custom_mod_tap_t *owner = binding->settings.chord_with ? binding : cmt_chord_owner(binding->keycode);
-    if (!owner || !owner->settings.chord) return false;
-    uint16_t    partner_key = (owner == binding) ? binding->settings.chord_with : owner->keycode;
-    cmt_slot_t *first      = cmt_pending_slot_for(partner_key);
-    if (!first || cmt_timed_out(first, now) || now - first->pressed_at > cmt_chord_term(owner)) return false;
+    const cmt_chord_t *pair = cmt_chord_for(binding->keycode);
+    if (!pair) return false;
+    uint16_t    partner_key = (pair->a == binding->keycode) ? pair->b : pair->a;
+    cmt_slot_t *first       = cmt_pending_slot_for(partner_key);
+    uint16_t    term        = pair->term ? pair->term : CMT_CHORD_TERM_DEFAULT;
+    if (!first || cmt_timed_out(first, now) || now - first->pressed_at > term) return false;
 
     cmt_slot_t *slot = cmt_free_slot();
     if (!slot && !cmt_matrix_position(record->event)) return false;
-    cmt_mod_release(first);      // the partner's (eager) modifier goes before the chord runs
+    cmt_mod_release(first); // the partner's (eager) modifier goes before the chord runs
     first->state = CMT_CHORDED;
 
     // At capacity the matrix position already owes a release; a second
@@ -492,12 +685,15 @@ static bool cmt_try_chord(const custom_mod_tap_t *binding, keyrecord_t *record, 
     }
     cmt_other_press(now, CMT_HOLD_OTHER_PRESS, false); // any slots outside the chord
     cmt_accompany();                                  // the chord is real key activity
-    owner->settings.chord();
+    pair->run();
     cmt_restore_owned_mods();
     return true;
 }
 
-static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint32_t now) {
+// `escape`: Caps Lock was on at this key's physical press and the key has
+// .caps_escape. `order`: its physical press order (what a late-delivered
+// partner is compared against).
+static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint32_t now, bool escape, uint16_t order) {
     // Chord first: the partner must still be pending, so this press must not be
     // allowed to commit it to a hold as an ordinary interrupting press would.
     if (cmt_try_chord(binding, record, now)) return;
@@ -510,7 +706,13 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
         // Slot exhaustion: nothing can be tracked for this key, so no modifier
         // may be registered (its release could never be matched). Fire the tap
         // once, now, with a release-shaped record; the physical release is then
-        // ignored. No stale callback, no unowned bit.
+        // ignored. No stale callback, no unowned bit. A .caps_escape_tap key
+        // pressed under Caps Lock would only have tapped to escape: do that.
+        if (escape && cmt_caps_escape_tap(binding)) {
+            caps_word_off();
+            cmt_caps_lock_off();
+            return;
+        }
         keyrecord_t release = *record;
         release.event.pressed = false;
         cmt_accompany();
@@ -523,6 +725,9 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
         .pressed_at = now,
         .binding = binding,
         .state = CMT_PENDING,
+        .escape = escape,
+        .press_order = order,
+        .gen = ++cmt_slot_gen,
     };
     if (cmt_eager(binding, &slot->press)) {
         cmt_mod_acquire(slot);
@@ -532,21 +737,35 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
 static void cmt_settle_held(cmt_slot_t *slot, keyrecord_t *release) {
     // Isolated retro: the term passed with no other press or mouse activity,
     // and this is the physical release — tap once, after the modifier is gone.
-    if (slot->hold == CMT_HOLD_TIMEOUT && !slot->interrupted && cmt_retro(slot->binding, release)) {
+    // A press that met Caps Lock never retro-taps: a long, isolated hold was
+    // the user's way out, not a delayed tap.
+    if (!slot->escape && slot->hold == CMT_HOLD_TIMEOUT && !slot->interrupted && cmt_retro(slot->binding, release)) {
         cmt_run_tap(slot, CMT_FREE, release); // a tap, not a Shift use
         return;
     }
     cmt_mod_release(slot);
     slot->state = CMT_FREE;
-    // A held custom Shift released without any real key: Caps Lock off.
-    if (!slot->accompanied && (cmt_mod_bit(slot->binding) & MOD_MASK_SHIFT)) cmt_caps_lock_off();
+    // A held custom Shift released without any real key: Caps Lock off. For a
+    // .caps_escape key that met Caps Lock at its press, Caps Word goes too:
+    // "all caps features off", not just the letters.
+    if (!slot->accompanied && (cmt_mod_bit(slot->binding) & MOD_MASK_SHIFT)) {
+        if (slot->escape) caps_word_off();
+        cmt_caps_lock_off();
+    }
 }
 
 static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
     switch (slot->state) {
         case CMT_PENDING:
             if (!cmt_timed_out(slot, cmt_event_time(record->event))) {
-                cmt_run_tap(slot, CMT_FREE, record); // short, isolated press: tap once
+                if (slot->escape && cmt_caps_escape_tap(slot->binding)) { // a quick tap escapes: everything off, no tap action
+                    cmt_mod_release(slot);
+                    slot->state = CMT_FREE;
+                    caps_word_off();
+                    cmt_caps_lock_off();
+                    return;
+                }
+                cmt_run_tap(slot, CMT_FREE, record); // short, isolated press: tap once (Enter stays Enter; Caps Lock stays on)
                 return;
             }
             // The deadline passed without a scan in between: still a hold.
@@ -566,6 +785,7 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
             return;
     }
 }
+
 
 // ============================================================================
 // Public surface (keymap.c and the notifier hook)
@@ -589,7 +809,7 @@ void custom_mod_tap_force_holds(void) {
     cmt_other_press(timer_read32(), CMT_HOLD_MOUSE, true);
 }
 
-// Escape hatch (leader SPACE, to_default_layer): forget every pending tap and
+// Escape hatch (leader SPACE, clear_all_options): forget every pending tap and
 // release every modifier this machinery owns, in one report. Keep release-only
 // ownership for consumed matrix downs across the layer reset. Drop plain
 // modifier tracking: the caller follows with clear_keyboard(), which does
@@ -603,6 +823,11 @@ void custom_mod_tap_reset(void) {
     memset(cmt_mod_refs, 0, sizeof cmt_mod_refs);
     cmt_physical_mods = 0;
     cmt_shift_alone   = 0;
+    // Observations of presses not yet routed are dropped — except a press that
+    // met Caps Lock: one QMK is still holding back must not surface after this
+    // reset as a Caps Word toggle.
+    for (uint8_t i = 0; i < CMT_TICKETS; i++) cmt_tickets[i].used = cmt_tickets[i].used && cmt_tickets[i].escape;
+    cmt_ctx.valid = false;
     for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
         for (uint8_t col = 0; col < MATRIX_COLS; col++) {
             if (cmt_down[row][col] != CMT_RELEASE_OWED) cmt_down[row][col] = 0;
@@ -615,6 +840,28 @@ void custom_mod_tap_reset(void) {
     if (owned) unregister_mods(owned);
 }
 
+// Called from keymap.c pre_process_record_kb(): sees every physical record at
+// its physical time, before QMK's tapping machinery may buffer it. Never
+// consumes. A non-custom press settles pending keys NOW — a native tap-hold
+// QMK is holding back must not wait for its delivery, and the scan must not
+// mistake "nothing delivered" for "nothing pressed". A custom press is not
+// a partner (it is not made tapping_key; it reaches cmt_press(), where the
+// chord check runs first) — except that a .caps_escape key notes here whether
+// Caps Lock is on at its press, the state its own release will act on. Ticks
+// are ignored.
+void custom_mod_tap_observe(uint16_t keycode, keyrecord_t *record) {
+    keyevent_t event = record->event;
+    if (event.type == TICK_EVENT || !event.pressed) return;
+    const custom_mod_tap_t *binding = custom_mod_tap_lookup(keycode);
+    cmt_ticket_t *ticket = cmt_ticket_issue(event);
+    if (binding) {
+        if (cmt_caps_escape(binding) && cmt_caps_is_on()) ticket->escape = true;
+        return;
+    }
+    ticket->partner = true;
+    cmt_note_other_press(keycode, cmt_event_time(event));
+}
+
 // The dispatcher. Returns false when the event is owned here and must not
 // reach downstream processors (Caps Word, key overrides, tap dance, leader…).
 bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
@@ -623,16 +870,26 @@ bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
     uint8_t *down = cmt_matrix_position(event);
     cmt_slot_t *slot = cmt_slot_at(event);
     if (event.pressed) {
+        cmt_context_take(event);
+        cmt_ctx_t ctx = cmt_ctx; // this record's observation, if any; consumed here
+        cmt_ctx.valid = false;
         if ((down && *down) || slot) return false; // chatter, not another press/slot
         uint32_t now = cmt_event_time(event);
         const custom_mod_tap_t *binding = custom_mod_tap_lookup(keycode);
         if (binding) {
             if (down) *down = CMT_RELEASE_OWED;
-            cmt_press(binding, record, now);
+            cmt_press(binding, record, now, ctx.valid && ctx.ticket.escape, ctx.valid ? ctx.ticket.order : ++cmt_press_order);
             return false;
         }
         uint16_t mapped = keycode_config(keycode); // action_for_keycode() applies the same remap
-        cmt_other_press(now, CMT_HOLD_OTHER_PRESS, !IS_MODIFIER_KEYCODE(mapped));
+        bool real = !IS_MODIFIER_KEYCODE(mapped);
+        if (ctx.valid && ctx.ticket.partner) {
+            // Observed at its physical press, which settled the slots that existed
+            // then: only the late-delivery pass is left (none, if the early hook ran it).
+            if (!ctx.settled) cmt_other_press_since(now, CMT_HOLD_OTHER_PRESS, real, &ctx.ticket);
+        } else {
+            cmt_other_press(now, CMT_HOLD_OTHER_PRESS, real);
+        }
         if (IS_MODIFIER_KEYCODE(mapped)) {
             uint8_t bit = MOD_BIT(mapped);
             if (bit & MOD_MASK_SHIFT) cmt_shift_alone |= bit; // alone, until something real happens
@@ -677,14 +934,27 @@ bool custom_mod_tap_process(uint16_t keycode, keyrecord_t *record) {
 // Early integration point (keymap.c calls it right after powerscroll_halt_check(),
 // before the keymap's own vetoes). Releases owned here are settled before any
 // other handler can veto them: an owned modifier must never depend on another
-// handler's return value. Presses are never handled here — a real key press is
-// only noted for the Caps Lock rule, because the keymap may consume it before
-// custom_mod_tap_process() sees it. A custom tap/hold key counts only once it
-// taps (the dispatcher does that), never at its undecided press. Returns true
-// when the event is owned.
+// handler's return value. Presses are never owned here. A real key press is
+// noted for the Caps Lock rule, because the keymap may consume it before
+// custom_mod_tap_process() sees it — unless it was already observed at its
+// physical press, in which case only the late-delivery pass for slots
+// allocated since that observation runs here, ahead of the vetoes. A custom
+// tap/hold key counts only once it taps (the dispatcher does that), never at
+// its undecided press. Returns true when the event is owned.
 bool custom_mod_tap_process_early(uint16_t keycode, keyrecord_t *record) {
-    if (record->event.pressed) {
-        if (record->event.type != TICK_EVENT && !IS_MODIFIER_KEYCODE(keycode_config(keycode)) && !custom_mod_tap_lookup(keycode)) cmt_accompany();
+    keyevent_t event = record->event;
+    if (event.pressed) {
+        if (event.type != TICK_EVENT) {
+            cmt_context_take(event);
+            if (cmt_ctx.valid && cmt_ctx.ticket.partner) {
+                if (!cmt_ctx.settled) {
+                    cmt_other_press_since(cmt_event_time(event), CMT_HOLD_OTHER_PRESS, !IS_MODIFIER_KEYCODE(keycode_config(keycode)), &cmt_ctx.ticket);
+                    cmt_ctx.settled = true; // the dispatcher must not run it again
+                }
+            } else if (!IS_MODIFIER_KEYCODE(keycode_config(keycode)) && !custom_mod_tap_lookup(keycode)) {
+                cmt_accompany(); // unobserved (synthetic or replayed) press: the delivery-time rule
+            }
+        }
         return false;
     }
     return !custom_mod_tap_process(keycode, record);

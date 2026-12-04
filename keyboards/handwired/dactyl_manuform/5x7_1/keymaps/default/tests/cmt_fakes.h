@@ -77,6 +77,18 @@ void tap_code(uint8_t code) {
     cmt_logf("TAPCODE 0x%02X", code);
     if (code == KC_CAPS && !fake_defer_led) fake_caps_lock = !fake_caps_lock;
 }
+
+// QMK Caps Word (caps_word.c), as far as the machinery and the extracted
+// callbacks touch it: a real on/off flag plus introspection.
+static bool     fake_caps_word; // Caps Word is active
+static unsigned caps_word_off_count;
+void caps_word_off(void) {
+    caps_word_off_count++;
+    if (fake_caps_word) {
+        fake_weak_mods &= ~MOD_MASK_SHIFT; // as caps_word_off() does: Caps Word's weak Shift goes
+        fake_caps_word = false;
+    }
+}
 void     del_mods(uint8_t mods) { fake_mods &= ~mods; }
 void     add_mods(uint8_t mods) { fake_mods |= mods; }
 uint8_t  get_weak_mods(void) { return fake_weak_mods; }

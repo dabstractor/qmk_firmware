@@ -21,8 +21,10 @@ extract() { # macro-name
     awk -v n="$1" '$0 ~ "^#define " n "\\(" { p = 1 } p { print } p && !/\\$/ { exit }' ../keymap.c
 }
 extract CUSTOM_MOD_TAPS > "$TMP/keymap_policy.inc"
+extract CUSTOM_MOD_TAP_CHORDS >> "$TMP/keymap_policy.inc"
 extract NATIVE_TAP_HOLD >> "$TMP/keymap_policy.inc"
 grep -q 'X(VIM_COMMAND' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAPS from keymap.c"; exit 1; }
+grep -q 'X(CAPS_WORD_TOGGLE, THUMB_ENTER' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAP_CHORDS from keymap.c"; exit 1; }
 grep -q 'X(RCTL_T(KC_SPC)' "$TMP/keymap_policy.inc" || { echo "could not extract NATIVE_TAP_HOLD from keymap.c"; exit 1; }
 
 cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
@@ -30,18 +32,27 @@ cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
 cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap_overrides" test_custom_mod_tap_overrides.c
 "$TMP/test_custom_mod_tap_overrides"
 
-# Compile the real standalone callbacks and keymap routing function with
-# narrow host fakes, without importing the rest of either translation unit.
-awk '/^void (thumb_enter|caps_lock_chord|to_default_layer|activate_caps_word_toggle|ctrl_c)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
-awk '/^bool process_record_user\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../keymap.c > "$TMP/review_dispatch.inc"
+# Compile the real standalone callbacks and the keymap's two routing functions
+# (the physical-press pre-process hook and process_record_user) with narrow host
+# fakes, without importing the rest of either translation unit.
+awk '/^void (thumb_enter|caps_lock_chord|clear_all_options|to_default_layer|activate_caps_word_toggle|ctrl_c)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
+awk '/^bool (pre_process_record_kb|process_record_user)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../keymap.c > "$TMP/review_dispatch.inc"
+grep -q 'pre_process_record_kb' "$TMP/review_dispatch.inc" || { echo "could not extract pre_process_record_kb from keymap.c"; exit 1; }
 cc "${CFLAGS[@]}" -Wno-unused-parameter -o "$TMP/test_custom_mod_tap_review" test_custom_mod_tap_review.c
-if [[ ${CMT_REVIEW_OPEN:-} != chord-declaration ]]; then
-    "$TMP/test_custom_mod_tap_review" "${CMT_REVIEW_OPEN:-}"
-fi
+"$TMP/test_custom_mod_tap_review"
 
 # ---- build-time rejection: malformed declarations must not compile -------------
 PRELUDE='#include "cmt_fakes.h"
 #include "../custom_keycodes.h"'
+# source: CUSTOM_MOD_TAPS rows, CUSTOM_MOD_TAP_CHORDS rows (may be empty), tail
+src() {
+    printf '%s\n' "$PRELUDE" "#define CUSTOM_MOD_TAPS(X) $1" "#define CUSTOM_MOD_TAP_CHORDS(X) $2" "$3"
+}
+CMM='#include "../custom_mod_map.c"'
+NTH='#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.retro = true))
+#include "../custom_mod_map.c"
+#include "../per_key_settings.c"'
+THUMBS='X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle) X(THUMB_ENTER, KC_RSFT, thumb_enter) X(VIM_COMMAND, KC_LALT, vim_command)'
 expect_reject() { # name, expected-diagnostic-regex, source
     local name="$1" want="$2" src="$3"
     shift 3
@@ -53,50 +64,25 @@ expect_reject() { # name, expected-diagnostic-regex, source
     fi
     echo "  ok (rejected): $name"
 }
-if [[ ${CMT_REVIEW_OPEN:-} == chord-declaration ]]; then
-    expect_reject "chord partner with no binding" "chord partner" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = THUMB_ENTER, .chord = caps_lock_chord))
-#include \"../custom_mod_map.c\""
-    exit 0
-fi
 
 echo "build-time rejection:"
-expect_reject "custom permissive hold" "no member named .permissive" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.permissive = CMT_ON))
-#include \"../custom_mod_map.c\""
-expect_reject "duplicate custom binding" "duplicate case" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command) X(TMUX_ZOOM, KC_LALT, tmux_zoom) X(VIM_COMMAND, KC_LALT, vim_command)
-#include \"../custom_mod_map.c\""
-expect_reject "non-modifier hold" "static assertion" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_A, vim_command)
-#include \"../custom_mod_map.c\""
-expect_reject "custom: bare false without global Werror" "missing braces|initializer" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.hold_on_press = false))
-#include \"../custom_mod_map.c\"" -Wno-error=missing-braces
-expect_reject "native: bare true without global Werror" "missing braces|initializer" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)
-#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.retro = true))
-#include \"../custom_mod_map.c\"
-#include \"../per_key_settings.c\"" -Wno-error=missing-braces
-expect_reject "unknown setting" "no member named" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.typo = CMT_ON))
-#include \"../custom_mod_map.c\""
-expect_reject "wrong handler shape" "compatible" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, send_tmux_leader)
-#include \"../custom_mod_map.c\"" -Wno-error=incompatible-pointer-types
-expect_reject "missing tap handler" "_Generic|compatible" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, NULL)
-#include \"../custom_mod_map.c\""
-expect_reject "wrong-shaped chord handler" "incompatible" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = VIM_COMMAND, .chord = vim_command)) X(VIM_COMMAND, KC_LALT, vim_command)
-#include \"../custom_mod_map.c\"" -Wno-error=incompatible-pointer-types
-expect_reject "native: duplicate key" "duplicate case" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)
-#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.speculative = CMT_ON)) X(RSFT_T(KC_ENT), NTH_SET(.retro = CMT_ON))
-#include \"../custom_mod_map.c\"
-#include \"../per_key_settings.c\""
-expect_reject "native: unknown setting" "no member named" "$PRELUDE
-#define CUSTOM_MOD_TAPS(X) X(VIM_COMMAND, KC_LALT, vim_command)
-#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.eager = CMT_ON))
-#include \"../custom_mod_map.c\"
-#include \"../per_key_settings.c\""
+expect_reject "custom permissive hold" "no member named .permissive" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.permissive = CMT_ON))' '' "$CMM")"
+expect_reject "duplicate custom binding" "duplicate case" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command) X(TMUX_ZOOM, KC_LALT, tmux_zoom) X(VIM_COMMAND, KC_LALT, vim_command)' '' "$CMM")"
+expect_reject "non-modifier hold" "static assertion" "$(src 'X(VIM_COMMAND, KC_A, vim_command)' '' "$CMM")"
+expect_reject "custom: bare false without global Werror" "missing braces|initializer" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.hold_on_press = false))' '' "$CMM")" -Wno-error=missing-braces
+expect_reject "native: bare true without global Werror" "missing braces|initializer" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command)' '' "$NTH")" -Wno-error=missing-braces
+expect_reject "unknown setting" "no member named" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.typo = CMT_ON))' '' "$CMM")"
+expect_reject "wrong handler shape" "compatible" "$(src 'X(VIM_COMMAND, KC_LALT, send_tmux_leader)' '' "$CMM")" -Wno-error=incompatible-pointer-types
+expect_reject "missing tap handler" "_Generic|compatible" "$(src 'X(VIM_COMMAND, KC_LALT, NULL)' '' "$CMM")"
+expect_reject "native: duplicate key" "duplicate case" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command)' '' '#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.speculative = CMT_ON)) X(RSFT_T(KC_ENT), NTH_SET(.retro = CMT_ON))
+#include "../custom_mod_map.c"
+#include "../per_key_settings.c"')"
+expect_reject "native: unknown setting" "no member named" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command)' '' '#define NATIVE_TAP_HOLD(X) X(RSFT_T(KC_ENT), NTH_SET(.eager = CMT_ON))
+#include "../custom_mod_map.c"
+#include "../per_key_settings.c"')"
+expect_reject "chord: endpoint with no binding (valid keycode, no CUSTOM_MOD_TAPS row)" "undeclared" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, TOGGLE_MOUSE, caps_lock_chord)' "$CMM")"
+expect_reject "chord: unknown endpoint" "undeclared" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, NO_SUCH_KEY, caps_lock_chord)' "$CMM")"
+expect_reject "chord: self-pair" "duplicate case" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, CAPS_WORD_TOGGLE, caps_lock_chord)' "$CMM")"
+expect_reject "chord: key in two pairs" "duplicate case" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, THUMB_ENTER, caps_lock_chord) X(THUMB_ENTER, VIM_COMMAND, caps_lock_chord)' "$CMM")"
+expect_reject "chord: wrong-shaped handler" "_Generic|compatible" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, THUMB_ENTER, vim_command)' "$CMM")" -Wno-error=incompatible-pointer-types
+expect_reject "chord: per-row form (moved to CUSTOM_MOD_TAP_CHORDS)" "no member named .chord_with" "$(src 'X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = THUMB_ENTER)) X(THUMB_ENTER, KC_RSFT, thumb_enter)' '' "$CMM")"

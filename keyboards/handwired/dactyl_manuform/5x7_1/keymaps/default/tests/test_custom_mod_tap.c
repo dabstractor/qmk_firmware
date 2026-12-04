@@ -51,7 +51,7 @@ static void test_table_matches_legacy_registration(void) {
         CHECK(b->settings.hold_on_press.value == 0); // inherits ON
         CHECK(b->settings.retro.value == 0); // inherits OFF
         bool ctrl_or_shift = (MOD_BIT(b->mod) & (LCTL | LSFT | 0x10 | 0x20)) != 0;
-        CHECK(cmt_eager(b, NULL) == ctrl_or_shift); // Ctrl/Shift eager, GUI/Alt lazy
+        CHECK(cmt_eager(b, NULL) == (b->keycode == TERM_TOGGLE || ctrl_or_shift)); // Ctrl/Shift eager, GUI/Alt lazy; TERM_TOGGLE opted in (operator 2026-11-30)
         CHECK(cmt_term(b, NULL) == (b->keycode == THUMB_ENTER ? TAPPING_TERM - 25 : TAPPING_TERM));
         CHECK(cmt_hold_on_press(b, NULL) == true);
         CHECK(cmt_retro(b, NULL) == false);
@@ -65,15 +65,22 @@ static void test_table_matches_legacy_registration(void) {
     CHECK(tab && tab->mod == KC_RALT && tab->tap == tab_extract_combine);
     const custom_mod_tap_t *tmux = custom_mod_tap_lookup(TMUX_LAST_SESSION);
     CHECK(tmux && tmux->mod == KC_RALT && tmux->tap == tmux_win_prev);
-    // The chord is declared once, on the Caps Word row; its partner is a binding.
-    const custom_mod_tap_t *cw = custom_mod_tap_lookup(CAPS_WORD_TOGGLE);
-    CHECK(cw && cw->settings.chord_with == THUMB_ENTER && cw->settings.chord == caps_lock_chord && cw->settings.chord_term == 90);
+    // The chord is declared once, in CUSTOM_MOD_TAP_CHORDS: exactly one pair,
+    // both endpoints are bindings, the handler is the real one, 90 ms.
+    CHECK(CMT_CHORD_COUNT == 1);
+    CHECK(CMT_CHORD_TABLE[0].a == CAPS_WORD_TOGGLE && CMT_CHORD_TABLE[0].b == THUMB_ENTER);
+    CHECK(CMT_CHORD_TABLE[0].run == caps_lock_chord && CMT_CHORD_TABLE[0].term == 90);
+    CHECK(cmt_chord_for(CAPS_WORD_TOGGLE) == &CMT_CHORD_TABLE[0] && cmt_chord_for(THUMB_ENTER) == &CMT_CHORD_TABLE[0]);
+    CHECK(cmt_chord_for(VIM_COMMAND) == NULL && cmt_chord_for(KC_A) == NULL);
+    // Both thumbs opt into the Caps Lock escape (pressed while Caps Lock is on:
+    // both Caps modes off at the press, never a tap for that press); no other key does.
+    for (size_t i = 0; i < CMT_COUNT; i++) {
+        bool thumb = CUSTOM_MOD_TAP_TABLE[i].keycode == CAPS_WORD_TOGGLE || CUSTOM_MOD_TAP_TABLE[i].keycode == THUMB_ENTER;
+        CHECK(cmt_caps_escape(&CUSTOM_MOD_TAP_TABLE[i]) == thumb);
+        CHECK(cmt_caps_escape_tap(&CUSTOM_MOD_TAP_TABLE[i]) == (CUSTOM_MOD_TAP_TABLE[i].keycode == CAPS_WORD_TOGGLE)); // only the left thumb's tap is an escape
+    }
     const custom_mod_tap_t *se = custom_mod_tap_lookup(THUMB_ENTER);
     CHECK(se && se->mod == KC_RSFT && se->tap == thumb_enter);
-    CHECK(se->settings.chord_with == 0 && se->settings.chord == NULL); // the partner row repeats nothing
-    for (size_t i = 0; i < CMT_COUNT; i++) {
-        if (CUSTOM_MOD_TAP_TABLE[i].keycode != CAPS_WORD_TOGGLE) CHECK(CUSTOM_MOD_TAP_TABLE[i].settings.chord == NULL);
-    }
     // Plain custom keys stay plain; ordinary keys are not custom mod-taps.
     CHECK(custom_mod_tap_lookup(DBL_SPACE) == NULL);
     CHECK(custom_mod_tap_lookup(TOGGLE_VIM) == NULL);
@@ -182,12 +189,34 @@ static void test_eager_and_lazy_samples(void) {
     CHECK(!RELEASE(CAPS_WORD_TOGGLE, 5, 1, 40));
     LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAP:activate_caps_word_toggle");
     CHECK(cmt_tap_count == 1 && cmt_last_tap_record.event.pressed == false && fake_mods == 0);
-    // GUI is lazy.
+    // Alt is lazy (TERM_TOGGLE's GUI is eager by operator request — see
+    // test_term_toggle_is_eager_gui).
     cmt_reset();
-    PRESS(TERM_TOGGLE, 3, 2, 0);
-    RELEASE(TERM_TOGGLE, 3, 2, 50);
-    LOG_EQUAL("TAP:term_toggle");
+    PRESS(VIM_COMMAND, 3, 2, 0);
+    RELEASE(VIM_COMMAND, 3, 2, 50);
+    LOG_EQUAL("TAP:vim_command");
     CHECK(cmt_mods_at_tap == 0);
+}
+
+// TERM_TOGGLE is the operator's window-manager key (operator, 2026-11-30): its
+// GUI must be live from key-down, so a key the keymap consumes earlier (Vim
+// mode) still goes out with GUI held. Declared on its row: .eager = CMT_ON.
+static void test_term_toggle_is_eager_gui(void) {
+    cmt_reset();
+    CHECK(!PRESS(TERM_TOGGLE, 3, 2, 0));
+    LOG_EQUAL("MOD+0x08"); // live from key-down, before any decision
+    CHECK(fake_mods == MOD_BIT(KC_LGUI));
+    CHECK(PRESS(KC_A, 1, 1, 10)); // an ordinary partner: shifted by the held GUI
+    CHECK(fake_mods == MOD_BIT(KC_LGUI));
+    CHECK(RELEASE(KC_A, 1, 1, 20));
+    CHECK(!RELEASE(TERM_TOGGLE, 3, 2, 30));
+    CHECK(fake_mods == 0);
+    // A quick tap still taps: GUI removed BEFORE the handler, nothing leaks in.
+    cmt_reset();
+    CHECK(!PRESS(TERM_TOGGLE, 3, 2, 0));
+    CHECK(!RELEASE(TERM_TOGGLE, 3, 2, 50));
+    LOG_EQUAL("MOD+0x08", "MOD-0x08", "TAP:term_toggle");
+    CHECK(cmt_mods_at_tap == 0 && fake_mods == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -451,6 +480,132 @@ static void test_thumb_shift_chord(void) {
 }
 
 
+// The same two bindings through the physical-press observer (keymap.c
+// pre_process_record_kb), i.e. as the firmware sees them: Caps Lock on → either
+// thumb escapes at its press (both Caps modes off, no tap, still a Shift
+// hold); Caps Lock off → the ordinary Enter tap and the chord.
+static void test_observed_thumbs_on_the_real_bindings(void) {
+    const uint8_t LSFT_ = 0x02, RSFT_ = 0x20;
+    // Caps Lock on, right thumb TAPPED: a natural Enter. Caps Lock and Caps Word
+    // stay exactly as they were.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    LOG_EMPTY(); // nothing at the press: the Shift may still be used with a key
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 50);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 50));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAP:thumb_enter");
+    CHECK(fake_caps_lock && fake_caps_word && fake_mods == 0);
+    // Caps Lock on, right thumb HELD with a key (Shift+letter): Caps Lock untouched.
+    cmt_reset();
+    fake_caps_lock = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    CHECK(PRESS(KC_A, 9, 9, 30));
+    CHECK(fake_mods == RSFT_); // the letter goes out shifted
+    CHECK(RELEASE(KC_A, 9, 9, 40));
+    cmt_scan(300);
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 10);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 10));
+    LOG_EQUAL("MOD+0x20", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x20");
+    CHECK(fake_caps_lock && fake_mods == 0);
+    // Caps Lock on, right thumb HELD alone past its term, released: everything off.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = fake_defer_led = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    cmt_scan(300);
+    LOG_EQUAL("MOD+0x20"); // the hold commit itself leaves Caps Lock alone
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 10);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 10));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAPCODE 0x39");
+    CHECK(cmt_mods_at_tapcode == 0 && fake_caps_lock && caps_word_off_count == 1 && fake_mods == 0); // tapped; the stale LED is not believed
+    // Caps Lock on, left thumb TAPPED: everything off, no Caps Word toggle.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = fake_defer_led = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    LOG_EMPTY();
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 50);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 50));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
+    CHECK(cmt_tap_count == 0 && cmt_mods_at_tapcode == 0 && fake_caps_lock && caps_word_off_count == 1 && fake_mods == 0); // tapped once; the stale LED is not believed
+    // Caps Lock on, left thumb HELD with a key: untouched. Held alone: everything off.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    CHECK(PRESS(KC_A, 9, 9, 30));
+    CHECK(fake_mods == LSFT_);
+    CHECK(RELEASE(KC_A, 9, 9, 40));
+    cmt_scan(300);
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 10);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10));
+    LOG_EQUAL("MOD+0x02", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x02");
+    CHECK(fake_caps_lock && fake_caps_word);
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    cmt_scan(300);
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 10);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAPCODE 0x39");
+    CHECK(!fake_caps_lock && !fake_caps_word && cmt_tap_count == 0);
+    // Caps Lock on, both thumbs inside the chord window: the chord turns Caps
+    // Lock off (the stub here only records) — no Enter, no toggle.
+    cmt_reset();
+    fake_caps_lock = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 40);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 40));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 100);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 100));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 110);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 110));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "CHORD:caps_lock_chord");
+    CHECK(cmt_chord_count == 1 && cmt_tap_count == 0 && fake_mods == 0);
+    // …and far outside it: two holds; the first released alone turns everything off.
+    cmt_reset();
+    fake_caps_lock = fake_caps_word = true;
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 150);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 150));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 10);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 10));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 10);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 10));
+    LOG_EQUAL("MOD+0x20", "MOD+0x02", "MOD-0x20", "TAPCODE 0x39", "MOD-0x02");
+    CHECK(cmt_tap_count == 0 && cmt_chord_count == 0 && !fake_caps_lock && !fake_caps_word && fake_mods == 0);
+    // Caps Lock off: ordinary behaviour — Enter, the Caps Word toggle, the chord.
+    cmt_reset();
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 50);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 50));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "TAP:thumb_enter");
+    cmt_reset();
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 0);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 0));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 50);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 50));
+    LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAP:activate_caps_word_toggle");
+    cmt_reset();
+    OBSERVE(THUMB_ENTER, 10, 2, 0);
+    CHECK(!PRESS(THUMB_ENTER, 10, 2, 0));
+    OBSERVE(CAPS_WORD_TOGGLE, 4, 4, 40);
+    CHECK(!PRESS(CAPS_WORD_TOGGLE, 4, 4, 40));
+    OBSERVE_UP(CAPS_WORD_TOGGLE, 4, 4, 100);
+    CHECK(!RELEASE(CAPS_WORD_TOGGLE, 4, 4, 100));
+    OBSERVE_UP(THUMB_ENTER, 10, 2, 150);
+    CHECK(!RELEASE(THUMB_ENTER, 10, 2, 150));
+    LOG_EQUAL("MOD+0x20", "MOD-0x20", "CHORD:caps_lock_chord");
+    CHECK(cmt_chord_count == 1 && cmt_tap_count == 0 && fake_mods == 0);
+}
+
 // ---------------------------------------------------------------------------
 // Touching Shift turns Caps Lock off; leader SPACE is the escape hatch
 // ---------------------------------------------------------------------------
@@ -553,7 +708,9 @@ int main(void) {
     test_exact_timeout_boundary();
     test_scan_glue_and_encoder_passthrough();
     test_thumb_shift_chord();
+    test_observed_thumbs_on_the_real_bindings();
     test_shift_alone_turns_caps_lock_off();
+    test_term_toggle_is_eager_gui();
     test_reset_is_the_escape_hatch();
     return cmt_report("custom_mod_tap (keymap bindings)");
 }

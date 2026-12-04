@@ -16,6 +16,7 @@ enum { T_SHORT = QK_KB_0 + 0x40, T_LONG, T_NOHOP, T_NOHOP_LAZY, T_NOHOP_EAGER, T
     X(T_RETRO_EAGER, KC_LSFT, h_retro_eager, CMT_SET(.retro = CMT_ON)) \
     X(T_EAGER_ALT,   KC_LALT, h_eager_alt,   CMT_SET(.eager = CMT_ON)) \
     X(T_LAZY_CTRL,   KC_LCTL, h_lazy_ctrl,   CMT_SET(.eager = CMT_OFF))
+#define CUSTOM_MOD_TAP_CHORDS(X) // no chords in these fixtures
 
 // Tap handlers are defined below (TAP_STUB); declared first because the
 // binding table takes their addresses — a wrong-shaped handler fails the build.
@@ -131,6 +132,17 @@ static void test_hold_on_press_disabled_taps_before_partner(void) {
     CHECK(!RELEASE(T_NOHOP, 1, 0, 260));
     LOG_EQUAL("MOD+0x10", "KEY 0x0004 down", "MOD-0x10");
     CHECK(cmt_tap_count == 0); // the hold scenario taps nothing (each scenario resets the counter)
+    // The same early tap when the partner is only OBSERVED (QMK buffering it):
+    // it fires at the physical press, and the later delivery adds nothing.
+    cmt_reset();
+    PRESS(T_NOHOP, 1, 0, 0);
+    OBSERVE(KC_A, 1, 1, 50);
+    LOG_EQUAL("MOD+0x10", "MOD-0x10", "TAP:h_nohop");
+    CHECK(cmt_mods_at_tap == 0 && cmt_last_tap_record.event.time == fake_now + 50);
+    CHECK(PRESS(KC_A, 1, 1, 50));
+    LOG_EQUAL("MOD+0x10", "MOD-0x10", "TAP:h_nohop", "KEY 0x0004 down");
+    CHECK(!RELEASE(T_NOHOP, 1, 0, 60));
+    CHECK(fake_mods == 0);
 }
 
 static void test_isolated_retro_taps_after_timeout(void) {
