@@ -201,25 +201,13 @@ void tab_extract_combine(uint16_t keycode, keyrecord_t *record) {
     );
 }
 
+// Held modifier picks the tmux "last" action; first match in the order
+// written, no modifier held → last session (MOD_DISPATCH, utils/mods.c).
 void tmux_win_prev(uint16_t keycode, keyrecord_t *record) {
-    int found_key = 1;
-
-    IF_MODS_ELSE(
-        MOD_MASK_SHIFT,
-        { tmux_last_pane(keycode, record); },
-        { found_key = 0; }
-    );
-
-    IF_MODS_ELSE(
-        MOD_MASK_ALT,
-        { tmux_last_window(keycode, record); },
-        { found_key = 0; }
-    );
-
-    if (!found_key) {
-        { tmux_last_session(keycode, record); }
-    }
-
+    MOD_DISPATCH(keycode, record,
+        MOD_MASK_SHIFT, tmux_last_pane,
+        MOD_MASK_ALT,   tmux_last_window,
+        tmux_last_session);
 }
 
 
