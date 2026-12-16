@@ -39,7 +39,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_UP,    KC_H,  KC_J,   KC_K,     KC_L,    KC_SCLN,           KC_QUOT,
         KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           MO(_MOUSE),
                                  KC_MINS,  KC_EQL,  POWERSCROLL_HOLD,  KC_TAB,
-        RCTL_T(KC_SPC),   THUMB_ENTER,
+        CTL_T(KC_SPC),   THUMB_ENTER,
         RGUI_T(KC_BSPC),  KC_RALT,
         TD(TD_LEAD_FN),   MO(_NUMPAD),
         MS_BTN5
@@ -377,8 +377,29 @@ DEFINE_ENCODER_PAIRS({ });
 //   hold is decided (lazy).
 //     .term = TAPPING_TERM + 50       tapping term in ms
 //     .hold_on_press = CMT_OFF        tap fires immediately BEFORE the other key
+//     .permissive = CMT_ON            permissive hold, QMK's meaning: while this
+//                                      key is pending, a real key pressed AND
+//                                      released inside its tapping term commits
+//                                      the HOLD at that release — it never taps
+//                                      for that press. Limits: hold-on-press
+//                                      wins (the default commits the hold at the
+//                                      partner's press, so this only matters with
+//                                      .hold_on_press = CMT_OFF), and which
+//                                      partner goes out modified is QMK's call —
+//                                      a native tap-hold (GUI/Backspace) is held
+//                                      by QMK until it settles, so our hold is
+//                                      live first and it goes out MODIFIED; an
+//                                      ordinary key (a letter, Enter) goes out
+//                                      the instant it is pressed, UNMODIFIED, and
+//                                      the modifier applies only to what follows.
+//                                      A key already down at this key's press,
+//                                      and any modifier, never counts.
 //     .retro = CMT_ON                 an isolated long press still taps on release
-//     .eager = CMT_ON / CMT_OFF       modifier live from key-down, or only on hold
+//     .eager = CMT_ON / CMT_OFF       real modifier live from key-down, or only on hold
+//     .speculative = CMT_ON           modifier sent when the press is dispatched,
+//                                      but not a real mod until hold. A tap cancels
+//                                      it first (using QMK's modifier neutralizer).
+//                                      Supersedes .eager; tap/hold timing is unchanged.
 //     .caps_escape = CMT_ON           Caps Lock escape. With the host's Caps Lock
 //                                      on at the press, this key released BY
 //                                      ITSELF (no other key or click in between)
@@ -412,8 +433,7 @@ DEFINE_ENCODER_PAIRS({ });
 //   press counts at the moment it physically happens, and the Caps escape above
 //   cannot be delayed into an accidental Enter.
 //   A duplicate name, a non-modifier hold, an unknown setting, or true/false
-//   where CMT_ON/CMT_OFF belongs fails the build. Permissive hold is not
-//   available for custom keys yet (build error).
+//   where CMT_ON/CMT_OFF belongs fails the build.
 //
 // Native QMK mod-taps — nondefault settings only:  X(keycode, NTH_SET(…))
 //   with .term, .hold_on_press, .permissive, .retro, .speculative.
@@ -421,7 +441,7 @@ DEFINE_ENCODER_PAIRS({ });
 // ============================================================================
 // CAPS_WORD_TOGGLE is the left thumb Shift: tap toggles Caps Word, hold left Shift.
 #define CUSTOM_MOD_TAPS(X)                        \
-    X(TERM_TOGGLE,       KC_LGUI, term_toggle, CMT_SET(.eager = CMT_ON)) /* operator 2026-11-30: WM key — GUI live from key-down */ \
+    X(TERM_TOGGLE,       KC_LGUI, term_toggle, CMT_SET(.speculative = CMT_ON)) /* WM key — GUI report from key-down */ \
     X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
     X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle, CMT_SET(.caps_escape = CMT_ON, .caps_escape_tap = CMT_ON)) \
     X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
@@ -480,7 +500,12 @@ LEADER_GLOBAL(
     L_STR((KC_SCLN), L_PW(BITWARDENPW)),
     L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
     L_STR((KC_P), "~/projects/"),
-    L_STR((KC_D), "~/Downloads/")
+    L_STR((KC_D), "~/Downloads/"),
+    L_STR((KC_C), "~/.config/"),
+    L_STR((KC_S), "~/src/"),
+    L_STR((KC_L), "~/.local/"),
+    L_STR((KC_D, KC_F), " ~/projects/staffily-feature/"),
+    L_STR((KC_D, KC_D),  " ~/projects/staffily/")
 )
 
 LEADER_LAYERS(
@@ -488,11 +513,10 @@ LEADER_LAYERS(
         L_FN((KC_Y), tmux_yank_current_line),
         L_FN((KC_SLSH), tmux_search_reverse),
         L_FN((KC_LBRC), tmux_copy_mode_head_start),
-        L_STR((KC_S), "~/src/"),
-        L_STR((KC_C), "~/.config/"),
-        L_STR((KC_L), "~/.local/"),
         L_STR((KC_DOT), "~/.pi/agent/"),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
+        L_STR((KC_BSLS, KC_C), "\e " "belC | g \"\"" SS_TAP(X_LEFT)),
+        L_STR((KC_D, KC_F), "~/projects/staffily-feature/"),
 
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
@@ -500,6 +524,7 @@ LEADER_LAYERS(
     L_LAYER(_BROWSER,
         L_FN((KC_Y), browser_move_tab_mod)
     )
+    // L_LAYER(_NEOVIM,)
 )
 
 
