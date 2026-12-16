@@ -41,6 +41,29 @@ static void cmt_log_dump(void) {
 
 // ---- fake QMK API (real-mod semantics: a bitmask, no reference counting) -----
 
+// Mirror action_util.c's report getter. Firmware reaches the wrapper through
+// the linker's single-TU call; the harness calls it explicitly. The keymap
+// defines no DUMMY_MOD_NEUTRALIZER_KEYCODE: a neutralizer key would reach the
+// host next to the tap action (it printed Alt+F20 in the terminal).
+uint8_t __wrap_get_speculative_mods(void);
+static uint8_t fake_native_speculative_mods;
+static uint8_t fake_reported_mods;
+static unsigned fake_report_mod_drops;
+uint8_t __real_get_speculative_mods(void) { return fake_native_speculative_mods; }
+
+static uint8_t fake_report_mods(void) {
+    return get_mods() | get_weak_mods() | get_oneshot_mods() | __wrap_get_speculative_mods();
+}
+void send_keyboard_report(void) {
+    uint8_t mods = fake_report_mods();
+    if (fake_reported_mods & ~mods) fake_report_mod_drops++;
+    fake_reported_mods = mods;
+}
+void neutralize_flashing_modifiers(uint8_t mods) {
+    (void)mods; // never expected: the keymap defines no neutralizer key
+    cmt_logf("NEUTRALIZER 0x%02X", mods); // any trace seeing this has a stray key to explain
+}
+
 uint16_t timer_read(void) {
     return fake_now;
 }
@@ -50,10 +73,12 @@ uint32_t timer_read32(void) {
 void register_mods(uint8_t mods) {
     fake_mods |= mods;
     cmt_logf("MOD+0x%02X", mods);
+    send_keyboard_report();
 }
 void unregister_mods(uint8_t mods) {
     fake_mods &= ~mods;
     cmt_logf("MOD-0x%02X", mods);
+    send_keyboard_report();
 }
 uint8_t get_mods(void) {
     return fake_mods;
@@ -72,7 +97,8 @@ led_t host_keyboard_led_state(void) {
     return (led_t){ .caps_lock = fake_caps_lock };
 }
 void tap_code(uint8_t code) {
-    cmt_mods_at_tapcode = get_mods() | get_weak_mods() | get_oneshot_mods();
+    cmt_mods_at_tapcode = fake_report_mods();
+    send_keyboard_report();
     clear_oneshot_mods(); // a down report containing a basic key consumes them
     cmt_logf("TAPCODE 0x%02X", code);
     if (code == KC_CAPS && !fake_defer_led) fake_caps_lock = !fake_caps_lock;
@@ -98,7 +124,6 @@ uint8_t  get_oneshot_mods(void) { return fake_oneshot_mods; }
 void     add_oneshot_mods(uint8_t mods) { fake_oneshot_mods |= mods; }
 void     clear_oneshot_mods(void) { fake_oneshot_mods = 0; }
 void     clear_oneshot_locked_mods(void) { fake_locked_mods = 0; }
-void send_keyboard_report(void) {}
 void register_code(uint8_t code) {
     if (IS_MODIFIER_KEYCODE(code)) fake_mods |= MOD_BIT(code);
     cmt_logf("CODE+0x%02X", code);

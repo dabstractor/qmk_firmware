@@ -17,7 +17,10 @@ enum {
     KC_NO = 0x0000,
     KC_TRNS = 0x0001,
     KC_A = 0x04,
+    KC_B = 0x05,
     KC_C = 0x06,
+    KC_G = 0x0A,
+    KC_L = 0x0F,
     KC_S = 0x16,
     KC_ENT = 0x28,
     KC_ESC = 0x29,
@@ -85,7 +88,10 @@ void     register_mods(uint8_t mods);
 void     unregister_mods(uint8_t mods);
 uint8_t  get_mods(void);
 uint16_t keycode_config(uint16_t code);
+#define MOD_MASK_CTRL (MOD_BIT(KC_LCTL) | MOD_BIT(KC_RCTL))
 #define MOD_MASK_SHIFT (MOD_BIT(KC_LSFT) | MOD_BIT(KC_RSFT))
+#define MOD_MASK_ALT (MOD_BIT(KC_LALT) | MOD_BIT(KC_RALT))
+#define MOD_MASK_GUI (MOD_BIT(KC_LGUI) | MOD_BIT(KC_RGUI))
 // host.h / action.h
 typedef union {
     uint8_t raw;

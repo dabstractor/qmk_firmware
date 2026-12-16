@@ -3,7 +3,7 @@
 // this file defines CUSTOM_MOD_TAPS and pulls in ../custom_mod_map.c.
 #include "cmt_fakes.h"
 
-enum { T_SHORT = QK_KB_0 + 0x40, T_LONG, T_NOHOP, T_NOHOP_LAZY, T_NOHOP_EAGER, T_RETRO, T_RETRO_EAGER, T_EAGER_ALT, T_LAZY_CTRL };
+enum { T_SHORT = QK_KB_0 + 0x40, T_LONG, T_NOHOP, T_NOHOP_LAZY, T_NOHOP_EAGER, T_RETRO, T_RETRO_EAGER, T_EAGER_ALT, T_LAZY_CTRL, T_SPEC_SHIFT, T_SPEC_ALT };
 
 // name, hold modifier, tap handler[, CMT_SET(…)]
 #define CUSTOM_MOD_TAPS(X)                                 \
@@ -15,7 +15,9 @@ enum { T_SHORT = QK_KB_0 + 0x40, T_LONG, T_NOHOP, T_NOHOP_LAZY, T_NOHOP_EAGER, T
     X(T_RETRO,       KC_RALT, h_retro,       CMT_SET(.retro = CMT_ON)) \
     X(T_RETRO_EAGER, KC_LSFT, h_retro_eager, CMT_SET(.retro = CMT_ON)) \
     X(T_EAGER_ALT,   KC_LALT, h_eager_alt,   CMT_SET(.eager = CMT_ON)) \
-    X(T_LAZY_CTRL,   KC_LCTL, h_lazy_ctrl,   CMT_SET(.eager = CMT_OFF))
+    X(T_LAZY_CTRL,   KC_LCTL, h_lazy_ctrl,   CMT_SET(.eager = CMT_OFF)) \
+    X(T_SPEC_SHIFT,  KC_LSFT, h_spec_shift,  CMT_SET(.speculative = CMT_ON, .hold_on_press = CMT_OFF, .permissive = CMT_ON)) \
+    X(T_SPEC_ALT,    KC_LALT, h_spec_alt,    CMT_SET(.speculative = CMT_ON, .hold_on_press = CMT_OFF, .eager = CMT_ON))
 #define CUSTOM_MOD_TAP_CHORDS(X) // no chords in these fixtures
 
 // Tap handlers are defined below (TAP_STUB); declared first because the
@@ -29,6 +31,8 @@ void h_retro(uint16_t keycode, keyrecord_t *record);
 void h_retro_eager(uint16_t keycode, keyrecord_t *record);
 void h_eager_alt(uint16_t keycode, keyrecord_t *record);
 void h_lazy_ctrl(uint16_t keycode, keyrecord_t *record);
+void h_spec_shift(uint16_t keycode, keyrecord_t *record);
+void h_spec_alt(uint16_t keycode, keyrecord_t *record);
 
 #include "../custom_mod_map.c"
 #include "cmt_harness.h"
@@ -42,6 +46,8 @@ TAP_STUB(h_retro)
 TAP_STUB(h_retro_eager)
 TAP_STUB(h_eager_alt)
 TAP_STUB(h_lazy_ctrl)
+TAP_STUB(h_spec_shift)
+TAP_STUB(h_spec_alt)
 
 // matrix_scan_user glue (not under test here)
 void powerscroll_matrix_scan(void) {}
@@ -54,7 +60,7 @@ void check_vim_lazy_insert(void) {}
 #define RALT 0x40
 
 static void test_effective_values(void) {
-    CHECK(CMT_COUNT == 9);
+    CHECK(CMT_COUNT == 11);
     CHECK(cmt_term(custom_mod_tap_lookup(T_SHORT), NULL) == 100);
     CHECK(custom_mod_tap_term(T_LONG) == 300 && custom_mod_tap_term(T_NOHOP) == TAPPING_TERM);
     CHECK(!cmt_hold_on_press(custom_mod_tap_lookup(T_NOHOP), NULL));
@@ -226,7 +232,73 @@ static void test_eager_toggles(void) {
     CHECK(cmt_tap_count == 0 && fake_mods == 0);
 }
 
+static void test_speculative_reports_and_settlement(void) {
+    // A speculative Shift overrides inherited eager without changing the
+    // permissive decision. An ordinary key reports Shift while still pending.
+    cmt_reset();
+    CHECK(!PRESS(T_SPEC_SHIFT, 0, 0, 0));
+    CHECK(fake_reported_mods == LSFT && fake_mods == 0);
+    OBSERVE(KC_A, 0, 1, 20);
+    CHECK(PRESS(KC_A, 0, 1, 20));
+    CHECK(fake_reported_mods == LSFT && fake_mods == 0);
+    OBSERVE_UP(KC_A, 0, 1, 40);
+    CHECK(RELEASE(KC_A, 0, 1, 40));
+    CHECK(fake_reported_mods == LSFT && fake_mods == LSFT && fake_report_mod_drops == 0);
+    CHECK(!RELEASE(T_SPEC_SHIFT, 0, 0, 50));
+    LOG_EQUAL("KEY 0x0004 down", "MOD+0x02", "KEY 0x0004 up", "MOD-0x02");
+    CHECK(fake_reported_mods == 0 && cmt_tap_count == 0);
+
+    // An early tap still resolves before the partner. This also proves an
+    // explicit eager setting doesn't create a real modifier on this press.
+    cmt_reset();
+    CHECK(!PRESS(T_SPEC_ALT, 0, 0, 0));
+    CHECK(fake_reported_mods == LALT && fake_mods == 0);
+    OBSERVE(KC_A, 0, 1, 20);
+    CHECK(PRESS(KC_A, 0, 1, 20));
+    CHECK(fake_reported_mods == 0 && cmt_mods_at_tap == 0);
+    CHECK(!RELEASE(T_SPEC_ALT, 0, 0, 50));
+    LOG_EQUAL("TAP:h_spec_alt", "KEY 0x0004 down");
+}
+
+static void test_speculation_preserves_other_owners(void) {
+    // Keep native speculation in the same report, even through a custom reset.
+    cmt_reset();
+    fake_native_speculative_mods = RCTL;
+    CHECK(!PRESS(T_SPEC_SHIFT, 0, 0, 0));
+    CHECK(fake_reported_mods == (RCTL | LSFT) && fake_mods == 0);
+    custom_mod_tap_reset();
+    CHECK(fake_reported_mods == RCTL && fake_mods == 0);
+    CHECK(!RELEASE(T_SPEC_SHIFT, 0, 0, 20));
+    LOG_EMPTY();
+
+    // A physical Left Alt independently owns the speculated bit. Canceling
+    // this slot must neither drop it nor issue a spurious neutralizer.
+    cmt_reset();
+    CHECK(PRESS(KC_LALT, 0, 1, 0));
+    CHECK(!PRESS(T_SPEC_ALT, 0, 0, 10));
+    CHECK(fake_reported_mods == LALT && fake_mods == LALT);
+    CHECK(!RELEASE(T_SPEC_ALT, 0, 0, 30));
+    CHECK(fake_reported_mods == LALT && fake_report_mod_drops == 0);
+    CHECK(RELEASE(KC_LALT, 0, 1, 40));
+    LOG_EQUAL("KEY 0x00E2 down", "TAP:h_spec_alt", "KEY 0x00E2 up");
+    CHECK(fake_reported_mods == 0);
+}
+
+static void test_caps_tap_masks_speculative_shift(void) {
+    cmt_reset();
+    CHECK(!PRESS(T_SPEC_SHIFT, 0, 0, 0));
+    CHECK(fake_reported_mods == LSFT);
+    custom_mod_tap_caps_toggle();
+    CHECK(cmt_mods_at_tapcode == 0 && fake_reported_mods == LSFT && fake_caps_lock);
+    CHECK(!RELEASE(T_SPEC_SHIFT, 0, 0, 20));
+    LOG_EQUAL("TAPCODE 0x39", "TAP:h_spec_shift");
+    CHECK(fake_reported_mods == 0 && fake_mods == 0);
+}
+
 int main(void) {
+    test_speculative_reports_and_settlement();
+    test_speculation_preserves_other_owners();
+    test_caps_tap_masks_speculative_shift();
     test_effective_values();
     test_term_overrides();
     test_hold_on_press_disabled_taps_before_partner();

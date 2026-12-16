@@ -3,7 +3,7 @@
 #include "cmt_fakes.h"
 #include "../custom_keycodes.h"
 
-enum { EDGE_ONE = QK_KB_0 + 0x40, EDGE_MAX, EDGE_MAX_PARTNER, EDGE_ALT, EDGE_CAPS_WORD, EDGE_COMBO, EDGE_ENTER, EDGE_LSHIFT, EDGE_RETRO };
+enum { EDGE_ONE = QK_KB_0 + 0x40, EDGE_MAX, EDGE_MAX_PARTNER, EDGE_ALT, EDGE_CAPS_WORD, EDGE_COMBO, EDGE_ENTER, EDGE_LSHIFT, EDGE_RETRO, EDGE_PERM, EDGE_PERM_SFT, EDGE_PERM_RETRO, EDGE_PERM_HOP };
 
 TAP_STUB(tab_extract_combine)
 TAP_STUB(ctrl_k)
@@ -26,7 +26,11 @@ static void record_chord(void);
     X(EDGE_COMBO, KC_RALT, ctrl_c) \
     X(EDGE_ENTER, KC_RSFT, thumb_enter, CMT_SET(.hold_on_press = CMT_OFF, .retro = CMT_ON)) \
     X(EDGE_LSHIFT, KC_LSFT, ctrl_k) \
-    X(EDGE_RETRO, KC_RALT, ctrl_w, CMT_SET(.retro = CMT_ON))
+    X(EDGE_RETRO, KC_RALT, ctrl_w, CMT_SET(.retro = CMT_ON)) \
+    X(EDGE_PERM, KC_LALT, ctrl_k, CMT_SET(.hold_on_press = CMT_OFF, .permissive = CMT_ON)) \
+    X(EDGE_PERM_SFT, KC_LSFT, ctrl_w, CMT_SET(.hold_on_press = CMT_OFF, .permissive = CMT_ON, .eager = CMT_ON)) \
+    X(EDGE_PERM_RETRO, KC_LALT, ctrl_k, CMT_SET(.hold_on_press = CMT_OFF, .permissive = CMT_ON, .retro = CMT_ON)) \
+    X(EDGE_PERM_HOP, KC_LALT, vim_command, CMT_SET(.term = 0, .permissive = CMT_ON))
 #define CUSTOM_MOD_TAP_CHORDS(X) \
     X(CAPS_WORD_TOGGLE, THUMB_ENTER, record_chord) \
     X(EDGE_MAX, EDGE_MAX_PARTNER, record_chord, 65535)
@@ -54,6 +58,7 @@ static void caps_word_toggle(void) {
         clear_oneshot_mods();
     }
 }
+#include "../utils/mods.c" // MOD_DISPATCH lives next to IF_MODS_ELSE; the extracted tmux_win_prev uses it
 #include "../keycombo.h"
 #include "review_handlers.inc"
 
@@ -886,6 +891,138 @@ static void test_combo_keeps_independently_held_mod(void) { // review #16
 }
 
 // ---------------------------------------------------------------------------
+// MOD_DISPATCH (utils/mods.c): held modifier → action, first match wins.
+// ---------------------------------------------------------------------------
+
+// Fake handlers record the call in order, with the keycode/record they were
+// given and the modifiers they saw while running.
+static void md_note(const char *tag, uint16_t keycode, keyrecord_t *record) {
+    cmt_logf("MD:%s kc=0x%04X rec=%d mods=0x%02X", tag, keycode, record != NULL, get_mods());
+}
+static void md_shift(uint16_t kc, keyrecord_t *r) { md_note("shift", kc, r); }
+static void md_alt(uint16_t kc, keyrecord_t *r) { md_note("alt", kc, r); }
+static void md_ctrl_gui(uint16_t kc, keyrecord_t *r) { md_note("ctrl_gui", kc, r); }
+static void md_default(uint16_t kc, keyrecord_t *r) { md_note("default", kc, r); }
+#define MD_FN(n_) static void md_##n_(uint16_t kc, keyrecord_t *r) { md_note(#n_, kc, r); }
+MD_FN(1)
+MD_FN(2)
+MD_FN(3)
+MD_FN(4)
+MD_FN(5)
+MD_FN(6)
+MD_FN(7)
+MD_FN(8)
+
+#define MD_TWO(kc_, rec_)          MOD_DISPATCH(kc_, rec_, MOD_MASK_SHIFT, md_shift, MOD_MASK_ALT, md_alt, md_default)
+#define MD_TWO_REVERSED(kc_, rec_) MOD_DISPATCH(kc_, rec_, MOD_MASK_ALT, md_alt, MOD_MASK_SHIFT, md_shift, md_default)
+#define MD_THREE(kc_, rec_)        MOD_DISPATCH(kc_, rec_, MOD_MASK_SHIFT, md_shift, (MOD_MASK_CTRL | MOD_MASK_GUI), md_ctrl_gui, MOD_MASK_ALT, md_alt, md_default)
+#define MD_EIGHT(kc_, rec_)        MOD_DISPATCH(kc_, rec_, 0x01, md_1, 0x02, md_2, 0x04, md_3, 0x08, md_4, 0x10, md_5, 0x20, md_6, 0x40, md_7, 0x80, md_8, md_default)
+
+static void test_mod_dispatch(void) {
+    cmt_reset();
+    keyrecord_t rec = { 0 };
+    const uint16_t kc = TMUX_TAB_PREV; // any value: the handler must get it unchanged
+    const uint8_t    lsft = MOD_BIT(KC_LSFT), lalt = MOD_BIT(KC_LALT);
+
+    // Both held → first match wins: exactly one handler. Its mask's held
+    // Shift is suspended while it runs (Alt, not in its mask, stays) and is
+    // restored afterwards.
+    fake_mods = lsft | lalt;
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MOD-0x02", "MD:shift kc=0x7E0D rec=1 mods=0x04", "MOD+0x02");
+    CHECK(fake_mods == (lsft | lalt));
+    // Only the second mask → its handler, with nothing of its own left held.
+    cmt_log_clear();
+    fake_mods = lalt;
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MOD-0x04", "MD:alt kc=0x7E0D rec=1 mods=0x00", "MOD+0x04");
+    CHECK(fake_mods == lalt);
+    // Nothing held → the default, which runs with the modifiers as they are.
+    cmt_log_clear();
+    fake_mods = 0;
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MD:default kc=0x7E0D rec=1 mods=0x00");
+    cmt_log_clear();
+    fake_mods = MOD_BIT(KC_LCTL);
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MD:default kc=0x7E0D rec=1 mods=0x01");
+    CHECK(fake_mods == MOD_BIT(KC_LCTL));
+    // A mask suspends exactly the bits held: right Shift alone, and Shift next
+    // to an unrelated Ctrl that stays live inside the handler.
+    cmt_log_clear();
+    fake_mods = MOD_BIT(KC_RSFT);
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MOD-0x20", "MD:shift kc=0x7E0D rec=1 mods=0x00", "MOD+0x20");
+    CHECK(fake_mods == MOD_BIT(KC_RSFT));
+    cmt_log_clear();
+    fake_mods = lsft | MOD_BIT(KC_LCTL);
+    MD_TWO(kc, &rec);
+    LOG_EQUAL("MOD-0x02", "MD:shift kc=0x7E0D rec=1 mods=0x01", "MOD+0x02");
+    CHECK(fake_mods == (lsft | MOD_BIT(KC_LCTL)));
+    // The order written decides, not the mask.
+    cmt_log_clear();
+    fake_mods = lsft | lalt;
+    MD_TWO_REVERSED(kc, &rec);
+    LOG_EQUAL("MOD-0x04", "MD:alt kc=0x7E0D rec=1 mods=0x02", "MOD+0x04");
+    CHECK(fake_mods == (lsft | lalt));
+    // Three pairs, one of them a composite mask: both of its groups go.
+    cmt_log_clear();
+    fake_mods = MOD_BIT(KC_LCTL) | MOD_BIT(KC_LGUI) | lalt;
+    MD_THREE(kc, &rec);
+    LOG_EQUAL("MOD-0x09", "MD:ctrl_gui kc=0x7E0D rec=1 mods=0x04", "MOD+0x09");
+    CHECK(fake_mods == (MOD_BIT(KC_LCTL) | MOD_BIT(KC_LGUI) | lalt));
+    cmt_log_clear();
+    fake_mods = lalt;
+    MD_THREE(kc, &rec);
+    LOG_EQUAL("MOD-0x04", "MD:alt kc=0x7E0D rec=1 mods=0x00", "MOD+0x04");
+    CHECK(fake_mods == lalt);
+    // The bound: eight pairs, the last one reachable.
+    cmt_log_clear();
+    fake_mods = 0x80;
+    MD_EIGHT(kc, &rec);
+    LOG_EQUAL("MOD-0x80", "MD:8 kc=0x7E0D rec=1 mods=0x00", "MOD+0x80");
+    CHECK(fake_mods == 0x80);
+    cmt_log_clear();
+    fake_mods = 0x10;
+    MD_EIGHT(kc, &rec);
+    LOG_EQUAL("MOD-0x10", "MD:5 kc=0x7E0D rec=1 mods=0x00", "MOD+0x10");
+    CHECK(fake_mods == 0x10);
+    cmt_log_clear();
+    fake_mods = 0;
+    MD_EIGHT(kc, &rec);
+    LOG_EQUAL("MD:default kc=0x7E0D rec=1 mods=0x00");
+    // The arguments reach the handler as given, NULL record included (the
+    // leader bridge calls handlers as (0, NULL)).
+    cmt_log_clear();
+    MD_TWO(0, NULL);
+    LOG_EQUAL("MD:default kc=0x0000 rec=0 mods=0x00");
+
+    // The real tmux_win_prev, compiled verbatim from custom_keycodes.c: one
+    // tmux action per press, chosen by the held modifier, the user's own
+    // modifier untouched afterwards.
+    cmt_log_clear();
+    tmux_win_prev(0, NULL); // nothing held → last session
+    LOG_EQUAL("MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0F", "CODE-0x0F", "MOD-0x02");
+    CHECK(fake_mods == 0);
+    cmt_log_clear();
+    fake_mods = MOD_BIT(KC_RSFT); // Shift → last pane, sent without that Shift
+    tmux_win_prev(0, NULL);
+    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0A", "CODE-0x0A", "MOD-0x02", "MOD+0x20");
+    CHECK(fake_mods == MOD_BIT(KC_RSFT));
+    cmt_log_clear();
+    fake_mods = lalt; // Alt → last window
+    tmux_win_prev(0, NULL);
+    LOG_EQUAL("MOD-0x04", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x05", "CODE-0x05", "MOD-0x02", "MOD+0x04");
+    CHECK(fake_mods == lalt);
+    cmt_log_clear();
+    fake_mods = MOD_BIT(KC_RSFT) | lalt; // both → Shift's action, once
+    tmux_win_prev(0, NULL);
+    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0A", "CODE-0x0A", "MOD-0x02", "MOD+0x20");
+    CHECK(fake_mods == (MOD_BIT(KC_RSFT) | lalt));
+    fake_mods = 0;
+}
+
+// ---------------------------------------------------------------------------
 // #15: a native tap-hold press is observed at its PHYSICAL time, before QMK's
 // tapping machinery delivers it.
 // ---------------------------------------------------------------------------
@@ -1121,6 +1258,225 @@ static void test_chord_intact_under_observation(void) {
     CHECK(cmt_chord_count == 1);
 }
 
+// ---------------------------------------------------------------------------
+// Permissive hold (.permissive = CMT_ON): while the key is pending, a real
+// partner pressed AND released inside the term commits the HOLD at that
+// release — never a tap for that press. Physical (observed) releases are what
+// make it work without an event queue.
+// ---------------------------------------------------------------------------
+static void test_permissive_hold(void) {
+    const uint16_t bspc = RGUI_T(KC_BSPC);
+    CHECK(cmt_permissive(custom_mod_tap_lookup(EDGE_PERM)) && cmt_permissive(custom_mod_tap_lookup(EDGE_PERM_SFT)));
+    CHECK(cmt_permissive(custom_mod_tap_lookup(EDGE_PERM_RETRO)) && cmt_permissive(custom_mod_tap_lookup(EDGE_PERM_HOP)));
+
+    // 1. Nested, ordinary partner: no tap at its press (the partner goes out
+    //    unmodified), the hold commits when the partner comes up, inside the term.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    LOG_EMPTY();
+    CHECK(PRESS(KC_A, 1, 1, 10));
+    LOG_EQUAL("KEY 0x0004 down");
+    CHECK(fake_mods == 0);
+    cmt_log_clear();
+    OBSERVE_UP(KC_A, 1, 1, 60);
+    LOG_EQUAL("MOD+0x04");
+    CHECK(cmt_tap_count == 0);
+    cmt_slot_t *a = live_slot(EDGE_PERM);
+    CHECK(a && a->state == CMT_HELD && a->hold == CMT_HOLD_OTHER_PRESS && !a->partner_down);
+    CHECK(RELEASE(KC_A, 1, 1, 60));
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 80));
+    LOG_EQUAL("MOD+0x04", "KEY 0x0004 up", "MOD-0x04");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+
+    // 2. Roll is still a tap: this key's own release first, with no Alt on it.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    LOG_EMPTY();
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 60));
+    LOG_EQUAL("TAP:ctrl_k");
+    CHECK(cmt_mods_at_tap == 0 && cmt_last_tap_record.event.time == fake_now + 60);
+    OBSERVE_UP(KC_A, 1, 1, 70);
+    CHECK(RELEASE(KC_A, 1, 1, 70));
+    LOG_EQUAL("TAP:ctrl_k", "KEY 0x0004 up");
+    CHECK(fake_mods == 0);
+
+    // 3. A key already down when this key was pressed is no partner: its
+    //    release commits nothing — an ordinary key and a plain Shift alike.
+    for (unsigned shift = 0; shift < 2; shift++) {
+        cmt_reset();
+        uint16_t earlier = shift ? KC_LSFT : KC_A;
+        CHECK(PRESS(earlier, 1, 1, 0));
+        CHECK(!PRESS(EDGE_PERM, 0, 0, 10));
+        cmt_log_clear();
+        OBSERVE_UP(earlier, 1, 1, 60);
+        LOG_EMPTY();
+        CHECK(DELIVER_LATE_UP(earlier, 1, 1, 60, 61)); // observed, then routed: passes through
+        char up[24];
+        snprintf(up, sizeof up, "KEY 0x%04X up", earlier);
+        LOG_EQUAL(up);
+        CHECK(!RELEASE(EDGE_PERM, 0, 0, 80));
+        LOG_EQUAL(up, "TAP:ctrl_k");
+        CHECK(cmt_tap_count == 1 && fake_mods == 0);
+    }
+
+    // 4. Native tap-hold partner (QMK parity): QMK holds its press back; our
+    //    hold is live at its PHYSICAL release, so when QMK later sends the tap
+    //    it goes out modified.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    OBSERVE(bspc, 1, 0, 10);
+    LOG_EMPTY();
+    OBSERVE_UP(bspc, 1, 0, 60);
+    LOG_EQUAL("MOD+0x04");
+    CHECK(DELIVER_LATE(bspc, 1, 0, 10, 70)); // settled as a tap at wall 70
+    CHECK(fake_mods == MOD_BIT(KC_LALT));
+    LOG_EQUAL("MOD+0x04", "KEY 0x382A down");
+    CHECK(DELIVER_LATE_UP(bspc, 1, 0, 60, 71));
+    LOG_EQUAL("MOD+0x04", "KEY 0x382A down", "KEY 0x382A up");
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 80));
+    LOG_EQUAL("MOD+0x04", "KEY 0x382A down", "KEY 0x382A up", "MOD-0x04");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+
+    // 5. Older custom press routed late: the slot appears after both of the
+    //    partner's edges were observed. Its press delivery leaves the slot
+    //    pending; its RELEASE delivery — with the observed ticket — commits the
+    //    hold, before the key goes up: the same observation rule as the press.
+    cmt_reset();
+    OBSERVE(EDGE_PERM, 0, 0, 0); // physically first, no slot yet
+    OBSERVE(bspc, 1, 0, 10);    // nothing to settle
+    OBSERVE_UP(bspc, 1, 0, 60); // nothing to settle yet
+    LOG_EMPTY();
+    CHECK(!DELIVER_LATE(EDGE_PERM, 0, 0, 0, 100));
+    LOG_EMPTY();
+    CHECK(DELIVER_LATE(bspc, 1, 0, 10, 100));
+    LOG_EQUAL("KEY 0x382A down");
+    CHECK(fake_mods == 0);
+    a = live_slot(EDGE_PERM);
+    CHECK(a && a->state == CMT_PENDING && a->partner_down && a->press_order == 1);
+    CHECK(DELIVER_LATE_UP(bspc, 1, 0, 60, 101));
+    LOG_EQUAL("KEY 0x382A down", "MOD+0x04", "KEY 0x382A up");
+    CHECK(fake_mods == MOD_BIT(KC_LALT));
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 120));
+    LOG_EQUAL("KEY 0x382A down", "MOD+0x04", "KEY 0x382A up", "MOD-0x04");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+
+    // 6. Newer key untouched: the hold commits for the old key only; a custom
+    //    key pressed after the partner keeps its own fresh, pending slot.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    LOG_EMPTY();
+    CHECK(!PRESS(EDGE_ALT, 0, 2, 20)); // newer than the partner
+    cmt_log_clear();
+    OBSERVE_UP(KC_A, 1, 1, 60);
+    LOG_EQUAL("MOD+0x04");
+    cmt_slot_t *newer = live_slot(EDGE_ALT);
+    CHECK(newer && newer->state == CMT_PENDING && !newer->interrupted && !newer->accompanied && !newer->partner_down);
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 70));
+    LOG_EQUAL("MOD+0x04", "MOD-0x04");
+
+    //    ("KEY 0x0004 up" is the routed release itself: the permissive key
+    //     was not yet pressed when that partner went down, so nothing of ours.)
+    // 7. Hold-on-press wins: with the default on, the hold commits at the
+    //    partner's PRESS with or without .permissive; its release adds nothing.
+    for (unsigned perm = 0; perm < 2; perm++) {
+        cmt_reset();
+        uint16_t key = perm ? EDGE_PERM_HOP : EDGE_CAPS_WORD; // both hold-on-press ON, lazy Alt
+        CHECK(!PRESS(key, 0, 0, 0));
+        OBSERVE(KC_A, 1, 1, 10);
+        LOG_EQUAL("MOD+0x04");
+        CHECK(PRESS(KC_A, 1, 1, 10));
+        cmt_log_clear();
+        OBSERVE_UP(KC_A, 1, 1, 60);
+        LOG_EMPTY();
+        CHECK(RELEASE(KC_A, 1, 1, 60));
+        CHECK(!RELEASE(key, 0, 0, 80));
+        LOG_EQUAL("KEY 0x0004 up", "MOD-0x04");
+    }
+
+    // 8. Caps rule: the hold is accompanied (a real key was used while the
+    //    Shift was down), so its release leaves Caps Lock on.
+    cmt_reset();
+    fake_caps_lock = true;
+    CHECK(!PRESS(EDGE_PERM_SFT, 4, 4, 0));
+    LOG_EQUAL("MOD+0x02"); // eager Shift
+    OBSERVE(KC_A, 1, 1, 10);
+    CHECK(PRESS(KC_A, 1, 1, 10)); // goes out with Shift
+    cmt_log_clear();
+    OBSERVE_UP(KC_A, 1, 1, 60);
+    LOG_EMPTY(); // the bit is already live: the commit registers nothing new
+    a = live_slot(EDGE_PERM_SFT);
+    CHECK(a && a->state == CMT_HELD && a->hold == CMT_HOLD_OTHER_PRESS && a->accompanied);
+    CHECK(!RELEASE(EDGE_PERM_SFT, 4, 4, 80));
+    LOG_EQUAL("MOD-0x02");
+    CHECK(fake_caps_lock && cmt_tap_count == 0 && fake_mods == 0);
+
+    // 9. Retro does not fire: the hold was committed by the partner, so a
+    //    release after the term is a hold only.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM_RETRO, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    cmt_log_clear();
+    OBSERVE_UP(KC_A, 1, 1, 60);
+    LOG_EQUAL("MOD+0x04");
+    cmt_scan(TAPPING_TERM);
+    LOG_EQUAL("MOD+0x04");
+    CHECK(!RELEASE(EDGE_PERM_RETRO, 0, 0, 10));
+    LOG_EQUAL("MOD+0x04", "MOD-0x04");
+    CHECK(cmt_tap_count == 0);
+
+    // 10. Unobserved release changes nothing: without an observation the
+    //     partner's release is not seen, and a short press still taps.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    CHECK(PRESS(KC_A, 1, 1, 10)); // unobserved delivery: the slot stays pending
+    CHECK(RELEASE(KC_A, 1, 1, 60)); // unobserved release: nothing
+    LOG_EQUAL("KEY 0x0004 down", "KEY 0x0004 up");
+    a = live_slot(EDGE_PERM);
+    CHECK(a && a->state == CMT_PENDING && a->partner_down);
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 80));
+    LOG_EQUAL("KEY 0x0004 down", "KEY 0x0004 up", "TAP:ctrl_k");
+    CHECK(cmt_tap_count == 1 && fake_mods == 0);
+
+    // 11. A modifier never counts: pressed and released while a real partner
+    //     is down, its release commits nothing — only the real partner's does.
+    cmt_reset();
+    CHECK(!PRESS(EDGE_PERM, 0, 0, 0));
+    OBSERVE(KC_A, 1, 1, 10);
+    OBSERVE(KC_LCTL, 2, 2, 20);
+    LOG_EMPTY();
+    OBSERVE_UP(KC_LCTL, 2, 2, 30);
+    LOG_EMPTY();
+    a = live_slot(EDGE_PERM);
+    CHECK(a && a->state == CMT_PENDING && a->partner_down);
+    OBSERVE_UP(KC_A, 1, 1, 40);
+    LOG_EQUAL("MOD+0x04");
+    CHECK(!RELEASE(EDGE_PERM, 0, 0, 50));
+    LOG_EQUAL("MOD+0x04", "MOD-0x04");
+    CHECK(cmt_tap_count == 0);
+
+    // 12. An older release routed late (observed before any slot existed)
+    //     must not commit a NEWER permissive key that has a partner of its own:
+    //     the delivery pass honours the same observation rule as the press.
+    cmt_reset();
+    OBSERVE(KC_A, 1, 1, 0); // a partner of nothing, physically first
+    OBSERVE_UP(KC_A, 1, 1, 20); // nothing to settle
+    CHECK(!PRESS(EDGE_PERM_RETRO, 0, 2, 30)); // a NEWER permissive key
+    OBSERVE(KC_S, 2, 1, 35); // …with a partner of its own
+    cmt_log_clear();
+    CHECK(DELIVER_LATE_UP(KC_A, 1, 1, 20, 40)); // the old release, routed now
+    LOG_EQUAL("KEY 0x0004 up");
+    newer = live_slot(EDGE_PERM_RETRO);
+    CHECK(newer && newer->state == CMT_PENDING && newer->partner_down); // not this release's business
+    OBSERVE_UP(KC_S, 2, 1, 60); // the newer key's partner: its hold, now
+    LOG_EQUAL("KEY 0x0004 up", "MOD+0x04");
+    CHECK(!RELEASE(EDGE_PERM_RETRO, 0, 2, 70));
+    LOG_EQUAL("KEY 0x0004 up", "MOD+0x04", "MOD-0x04");
+    CHECK(cmt_tap_count == 0 && fake_mods == 0);
+}
+
 int main(void) {
     test_duplicate_press();
     test_exhausted_tap_owns_position();
@@ -1148,11 +1504,13 @@ int main(void) {
     test_owned_release_beats_earlier_veto();
     test_early_hook_matches_dispatcher();
     test_combo_keeps_independently_held_mod();
+    test_mod_dispatch();
     test_buffered_partner_is_settled_at_its_press();
     test_older_custom_press_delivered_after_observation();
     test_late_partner_leaves_newer_keys_alone();
     test_observation_matches_delivery();
     test_vetoed_press_still_settles_at_observation();
     test_chord_intact_under_observation();
+    test_permissive_hold();
     return cmt_report("custom_mod_tap (review)");
 }

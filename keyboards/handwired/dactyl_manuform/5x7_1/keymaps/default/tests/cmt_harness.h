@@ -12,6 +12,9 @@ static void cmt_reset(void) {
     memset(cmt_mod_refs, 0, sizeof cmt_mod_refs);
     cmt_physical_mods = 0;
     fake_mods         = 0;
+    fake_native_speculative_mods = 0;
+    fake_reported_mods = 0;
+    fake_report_mod_drops = 0;
     fake_weak_mods    = 0;
     fake_oneshot_mods = 0;
     fake_locked_mods  = 0;
@@ -63,6 +66,7 @@ static bool cmt_deliver(uint16_t keycode, bool pressed, uint8_t row, uint8_t col
             }
         }
         cmt_logf("KEY 0x%04X %s", keycode, pressed ? "down" : "up");
+        send_keyboard_report();
     }
     return pass;
 }

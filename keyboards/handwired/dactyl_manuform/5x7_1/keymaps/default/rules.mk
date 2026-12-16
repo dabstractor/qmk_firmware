@@ -21,3 +21,7 @@
 # Required by getreuer/super_leader (either this or COMBO_ENABLE); also gives
 # QK_REP repeat-key for free. Self-contained: only acts on its own keycodes.
 REPEAT_KEY_ENABLE = yes
+
+# Merge custom mod-tap speculation into QMK's native HID report mask without
+# changing QMK's tap engine or using its real/weak modifier state.
+EXTRALDFLAGS += -Wl,--wrap=get_speculative_mods

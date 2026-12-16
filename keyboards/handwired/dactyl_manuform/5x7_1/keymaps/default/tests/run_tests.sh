@@ -32,10 +32,12 @@ cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
 cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap_overrides" test_custom_mod_tap_overrides.c
 "$TMP/test_custom_mod_tap_overrides"
 
-# Compile the real standalone callbacks and the keymap's two routing functions
+# Compile the real standalone callbacks (including the tmux_win_prev that uses
+# MOD_DISPATCH from utils/mods.c) and the keymap's two routing functions
 # (the physical-press pre-process hook and process_record_user) with narrow host
 # fakes, without importing the rest of either translation unit.
-awk '/^void (thumb_enter|caps_lock_chord|clear_all_options|to_default_layer|activate_caps_word_toggle|ctrl_c)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
+awk '/^void (thumb_enter|caps_lock_chord|clear_all_options|to_default_layer|activate_caps_word_toggle|ctrl_c|tmux_win_prev|tmux_last_window|tmux_last_session|tmux_last_pane|send_tmux_leader)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
+grep -q 'MOD_DISPATCH' "$TMP/review_handlers.inc" || { echo "could not extract tmux_win_prev (MOD_DISPATCH) from custom_keycodes.c"; exit 1; }
 awk '/^bool (pre_process_record_kb|process_record_user)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../keymap.c > "$TMP/review_dispatch.inc"
 grep -q 'pre_process_record_kb' "$TMP/review_dispatch.inc" || { echo "could not extract pre_process_record_kb from keymap.c"; exit 1; }
 cc "${CFLAGS[@]}" -Wno-unused-parameter -o "$TMP/test_custom_mod_tap_review" test_custom_mod_tap_review.c
@@ -66,7 +68,8 @@ expect_reject() { # name, expected-diagnostic-regex, source
 }
 
 echo "build-time rejection:"
-expect_reject "custom permissive hold" "no member named .permissive" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.permissive = CMT_ON))' '' "$CMM")"
+expect_reject "custom: bare true for permissive" "missing braces|initializer" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.permissive = true))' '' "$CMM")" -Wno-error=missing-braces
+expect_reject "custom: bare true for speculative" "missing braces|initializer" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.speculative = true))' '' "$CMM")" -Wno-error=missing-braces
 expect_reject "duplicate custom binding" "duplicate case" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command) X(TMUX_ZOOM, KC_LALT, tmux_zoom) X(VIM_COMMAND, KC_LALT, vim_command)' '' "$CMM")"
 expect_reject "non-modifier hold" "static assertion" "$(src 'X(VIM_COMMAND, KC_A, vim_command)' '' "$CMM")"
 expect_reject "custom: bare false without global Werror" "missing braces|initializer" "$(src 'X(VIM_COMMAND, KC_LALT, vim_command, CMT_SET(.hold_on_press = false))' '' "$CMM")" -Wno-error=missing-braces
@@ -86,3 +89,11 @@ expect_reject "chord: self-pair" "duplicate case" "$(src "$THUMBS" 'X(CAPS_WORD_
 expect_reject "chord: key in two pairs" "duplicate case" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, THUMB_ENTER, caps_lock_chord) X(THUMB_ENTER, VIM_COMMAND, caps_lock_chord)' "$CMM")"
 expect_reject "chord: wrong-shaped handler" "_Generic|compatible" "$(src "$THUMBS" 'X(CAPS_WORD_TOGGLE, THUMB_ENTER, vim_command)' "$CMM")" -Wno-error=incompatible-pointer-types
 expect_reject "chord: per-row form (moved to CUSTOM_MOD_TAP_CHORDS)" "no member named .chord_with" "$(src 'X(CAPS_WORD_TOGGLE, KC_LSFT, activate_caps_word_toggle, CMT_SET(.chord_with = THUMB_ENTER)) X(THUMB_ENTER, KC_RSFT, thumb_enter)' '' "$CMM")"
+
+# MOD_DISPATCH(keycode, record, mask, handler, …, default) — utils/mods.c, used
+# as a statement inside a handler-shaped function.
+md() { printf '%s\n' "$PRELUDE" '#include "../utils/mods.c"' 'void probe(uint16_t keycode, keyrecord_t *record) {' "    $1" '}'; }
+expect_reject "dispatch: wrong-shaped handler" "compatible|_Generic" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_SHIFT, send_tmux_leader, tmux_last_session);')"
+expect_reject "dispatch: bare non-handler argument" "compatible|_Generic" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_SHIFT, MOD_MASK_ALT, tmux_last_session);')"
+expect_reject "dispatch: missing default handler" "MOD_DISPATCH_ERROR_even_argument_count" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_SHIFT, tmux_last_pane, MOD_MASK_ALT, tmux_last_window);')"
+expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, tmux_last_session);')"

@@ -51,9 +51,11 @@ static void test_table_matches_legacy_registration(void) {
         CHECK(b->settings.hold_on_press.value == 0); // inherits ON
         CHECK(b->settings.retro.value == 0); // inherits OFF
         bool ctrl_or_shift = (MOD_BIT(b->mod) & (LCTL | LSFT | 0x10 | 0x20)) != 0;
-        CHECK(cmt_eager(b, NULL) == (b->keycode == TERM_TOGGLE || ctrl_or_shift)); // Ctrl/Shift eager, GUI/Alt lazy; TERM_TOGGLE opted in (operator 2026-11-30)
+        CHECK(cmt_eager(b, NULL) == ctrl_or_shift); // inherited real-mod policy unchanged
+        CHECK(cmt_speculative(b) == (b->keycode == TERM_TOGGLE));
         CHECK(cmt_term(b, NULL) == (b->keycode == THUMB_ENTER ? TAPPING_TERM - 25 : TAPPING_TERM));
         CHECK(cmt_hold_on_press(b, NULL) == true);
+        CHECK(cmt_permissive(b) == false); // no production key opts in: the default keymap's behaviour is unchanged
         CHECK(cmt_retro(b, NULL) == false);
         CHECK(custom_mod_tap_lookup(b->keycode) == b);
         CHECK(custom_mod_tap_term(b->keycode) == (b->keycode == THUMB_ENTER ? TAPPING_TERM - 25 : TAPPING_TERM));
@@ -189,8 +191,7 @@ static void test_eager_and_lazy_samples(void) {
     CHECK(!RELEASE(CAPS_WORD_TOGGLE, 5, 1, 40));
     LOG_EQUAL("MOD+0x02", "MOD-0x02", "TAP:activate_caps_word_toggle");
     CHECK(cmt_tap_count == 1 && cmt_last_tap_record.event.pressed == false && fake_mods == 0);
-    // Alt is lazy (TERM_TOGGLE's GUI is eager by operator request — see
-    // test_term_toggle_is_eager_gui).
+    // Alt is still lazy on this binding.
     cmt_reset();
     PRESS(VIM_COMMAND, 3, 2, 0);
     RELEASE(VIM_COMMAND, 3, 2, 50);
@@ -198,25 +199,36 @@ static void test_eager_and_lazy_samples(void) {
     CHECK(cmt_mods_at_tap == 0);
 }
 
-// TERM_TOGGLE is the operator's window-manager key (operator, 2026-11-30): its
-// GUI must be live from key-down, so a key the keymap consumes earlier (Vim
-// mode) still goes out with GUI held. Declared on its row: .eager = CMT_ON.
-static void test_term_toggle_is_eager_gui(void) {
+// The WM thumb reports GUI at key-down, even without another key. Its real
+// modifier starts only after a hold decision, and a tap cancels first.
+static void test_term_toggle_speculates_gui(void) {
+    const uint8_t gui = MOD_BIT(KC_LGUI);
     cmt_reset();
     CHECK(!PRESS(TERM_TOGGLE, 3, 2, 0));
-    LOG_EQUAL("MOD+0x08"); // live from key-down, before any decision
-    CHECK(fake_mods == MOD_BIT(KC_LGUI));
-    CHECK(PRESS(KC_A, 1, 1, 10)); // an ordinary partner: shifted by the held GUI
-    CHECK(fake_mods == MOD_BIT(KC_LGUI));
+    CHECK(fake_reported_mods == gui && fake_mods == 0);
+    CHECK(PRESS(KC_A, 1, 1, 10));
+    CHECK(fake_reported_mods == gui && fake_mods == gui);
+    CHECK(fake_report_mod_drops == 0); // no GUI-up gap during promotion
     CHECK(RELEASE(KC_A, 1, 1, 20));
     CHECK(!RELEASE(TERM_TOGGLE, 3, 2, 30));
-    CHECK(fake_mods == 0);
-    // A quick tap still taps: GUI removed BEFORE the handler, nothing leaks in.
+    LOG_EQUAL("MOD+0x08", "KEY 0x0004 down", "KEY 0x0004 up", "MOD-0x08");
+    CHECK(fake_reported_mods == 0 && fake_mods == 0);
+
     cmt_reset();
     CHECK(!PRESS(TERM_TOGGLE, 3, 2, 0));
+    CHECK(fake_reported_mods == gui && fake_mods == 0);
     CHECK(!RELEASE(TERM_TOGGLE, 3, 2, 50));
-    LOG_EQUAL("MOD+0x08", "MOD-0x08", "TAP:term_toggle");
-    CHECK(cmt_mods_at_tap == 0 && fake_mods == 0);
+    LOG_EQUAL("TAP:term_toggle"); // GUI canceled with no stray key
+    CHECK(cmt_mods_at_tap == 0 && fake_reported_mods == 0 && fake_mods == 0);
+
+    // A solo hold promotes at its term and releases without a tap or a gap.
+    cmt_reset();
+    CHECK(!PRESS(TERM_TOGGLE, 3, 2, 0));
+    cmt_scan(TAPPING_TERM);
+    CHECK(fake_reported_mods == gui && fake_mods == gui && fake_report_mod_drops == 0);
+    CHECK(!RELEASE(TERM_TOGGLE, 3, 2, 1));
+    LOG_EQUAL("MOD+0x08", "MOD-0x08");
+    CHECK(fake_reported_mods == 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -710,7 +722,7 @@ int main(void) {
     test_thumb_shift_chord();
     test_observed_thumbs_on_the_real_bindings();
     test_shift_alone_turns_caps_lock_off();
-    test_term_toggle_is_eager_gui();
+    test_term_toggle_speculates_gui();
     test_reset_is_the_escape_hatch();
     return cmt_report("custom_mod_tap (keymap bindings)");
 }
