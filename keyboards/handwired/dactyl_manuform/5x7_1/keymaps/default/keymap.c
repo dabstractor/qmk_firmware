@@ -525,7 +525,6 @@ LEADER_GLOBAL(
         )),
         L_STR((KC_V), "voice-typing/"),
         L_STR((KC_W), "weave/")
-
     )),
     L_STR((KC_D), "~/Downloads/"),
     L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
@@ -557,11 +556,19 @@ LEADER_LAYERS(
         L_FN((KC_SLSH), tmux_search_reverse),
         L_FN((KC_LBRC), tmux_copy_mode_head_start),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
-        L_STR((KC_BSLS, KC_C), "\e " "belC | g \"\"" SS_TAP(X_LEFT)),
+        // L_STR((KC_BSLS, KC_C), "\e belC | g \"\"" SS_TAP(X_LEFT)),
+        L_STR((KC_DOT), ".", (
+            L_STR((KC_G), "gitignore"),
+            L_STR((KC_P), "pi/agent/", (
+                L_STR((KC_A), "auth.json"),
+                L_STR((KC_S), "settings.json")
+            )),
+        )),
         L_STR((KC_GRV), "~/", (
             L_STR((KC_DOT), ".", (
-                L_STR((KC_G), "gitconfig", (
-                    L_STR((KC_I), L_BSPC(6) "ignore")
+                L_STR((KC_G), "git", (
+                    L_STR((KC_C), "config"),
+                    L_STR((KC_I),  "ignore")
                 )),
                 L_STR((KC_P), "pi/agent/", (
                     L_STR((KC_A), "auth.json"),
