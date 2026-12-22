@@ -459,6 +459,10 @@ int main(void) {
     CHECK(n == 6);
     CHECK(shown[0]->keys[0] == KC_T);
 
+    // L_BSPC(n): exactly n backspaces, concatenating with the text after it.
+    CHECK(strcmp(L_BSPC(3) "x", "\b\b\bx") == 0);
+    CHECK(strlen(L_BSPC(16)) == 16);
+
     // The audit rejects a parent with a longer sibling…
     int warnings = 0;
     CHECK(audit_table(bad_rows, 2, _QWERTY, "deliberately-bad table", &warnings) == 1);

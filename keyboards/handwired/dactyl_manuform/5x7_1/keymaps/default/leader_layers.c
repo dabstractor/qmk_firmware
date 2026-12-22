@@ -30,8 +30,8 @@
 //   … and its key, in CUSTOM_KEYS:  { HYPR_LEADER, L_START(HYPR_LEADER) },
 //
 // The third argument to any L_* entry is always a parenthesized list of children.
-// A child that should not merely append starts with backspaces:
-//   L_STR((KC_R), SS_TAP(X_BSPC) SS_TAP(X_BSPC) "projects/")
+// A child that should not merely append backs over part of the parent's output:
+//   L_STR((KC_R), L_BSPC(7) "projects/")     // under ~/.config/: erases "config/"
 //
 // After a parent's output, its child window stays armed for LEADER_TREE_CHILD_TIMEOUT
 // ms (config.h; 0 = until the next key). Any key that is not one of its children
@@ -67,6 +67,29 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_KEYS1_(...) (const uint16_t[]){ __VA_ARGS__, SUPER_LEADER_END }
 #define L_KEYS(keys_) L_KEYS1_ keys_
 #define L_PW(...) __VA_ARGS__ SS_TAP(X_ENTER) // password, then Enter
+
+// L_BSPC(n): n backspaces, as a string fragment — the way a child edits its
+// parent's output instead of just appending (L_REP is the general repeat: any
+// fragment, n times; n is 1..16, anything else fails the build).
+//   L_STR((KC_T), L_BSPC(6) "gecoach/")     // under "staffily/": -> stagecoach/
+#define L_REP_1(x)  x
+#define L_REP_2(x)  L_REP_1(x) L_REP_1(x)
+#define L_REP_3(x)  L_REP_2(x) L_REP_1(x)
+#define L_REP_4(x)  L_REP_2(x) L_REP_2(x)
+#define L_REP_5(x)  L_REP_4(x) L_REP_1(x)
+#define L_REP_6(x)  L_REP_4(x) L_REP_2(x)
+#define L_REP_7(x)  L_REP_4(x) L_REP_3(x)
+#define L_REP_8(x)  L_REP_4(x) L_REP_4(x)
+#define L_REP_9(x)  L_REP_8(x) L_REP_1(x)
+#define L_REP_10(x) L_REP_8(x) L_REP_2(x)
+#define L_REP_11(x) L_REP_8(x) L_REP_3(x)
+#define L_REP_12(x) L_REP_8(x) L_REP_4(x)
+#define L_REP_13(x) L_REP_8(x) L_REP_5(x)
+#define L_REP_14(x) L_REP_8(x) L_REP_6(x)
+#define L_REP_15(x) L_REP_8(x) L_REP_7(x)
+#define L_REP_16(x) L_REP_8(x) L_REP_8(x)
+#define L_REP(n, x) L_REP_##n(x)
+#define L_BSPC(n) L_REP(n, "\b")
 
 // zk-kb number codegen: single digit 0 = !-10, 1-9 = !-N (:N variant for 1);
 // two digits 0X = !-10:X, NX = !-N:X. L_ZK_ALL expands to all 110 entries,

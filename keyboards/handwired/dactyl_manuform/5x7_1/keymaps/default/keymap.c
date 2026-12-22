@@ -485,6 +485,7 @@ DEFINE_ENCODER_PAIRS({ });
 //   L_STR((keys), "string")   string; SS_* macros ok     L_PW(...) appends Enter
 //   L_KEY((keys), keycode)     keycode re-enters process_record
 //   L_FN((keys), handler)     any handler by name (declare in custom_keycodes.h)
+//   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
 // ============================================================================
 
 LEADER_GLOBAL(
@@ -497,16 +498,57 @@ LEADER_GLOBAL(
     L_STR((KC_K), L_PW(PASSWORD2)),
     L_STR((KC_SCLN), L_PW(BITWARDENPW)),
     L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
-    L_STR((KC_P), "~/projects/"),
+    L_STR((KC_P), "~/projects/", (
+        L_STR((KC_Q), "qmk_firmware/", (
+            L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/"),
+            L_STR((KC_F), L_BSPC(10) "-field-kit/"),
+            L_STR((KC_H), "ha", (
+                L_STR((KC_C), "ck"),
+                L_STR((KC_P), "pax")
+            )),
+            L_STR((KC_N), L_BSPC(10) "-notifier/"),
+            L_STR((KC_O), L_BSPC(10) "onnect/"),
+            L_STR((KC_S), L_BSPC(10) "-skill/"),
+            L_STR((KC_V), L_BSPC(10) "-vim/")
+        )),
+        L_STR((KC_P), "~/pi-", (
+            L_STR((KC_A), "autocomplete/"),
+            L_STR((KC_E), "editor.nvim/"),
+            L_STR((KC_F), "file-injector/"),
+            L_STR((KC_M), "mulligan/")
+        )),
+        L_STR((KC_S), "staffily/", (
+            L_STR((KC_F), "\b-feature"),
+            L_STR((KC_T), L_BSPC(6) "gecoach/"),
+            L_STR((KC_A), L_BSPC(6) "gecoach/"),  // stagecoach: t or a
+            L_STR((KC_K), L_BSPC(8) "killdozer/")
+        )),
+        L_STR((KC_V), "voice-typing/"),
+        L_STR((KC_W), "weave/")
+
+    )),
     L_STR((KC_D), "~/Downloads/"),
     L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
-        L_STR((KC_T), "tmux"),
-        L_STR((KC_H), "hypr"),
+        L_STR((KC_T), "tmux/", (
+            L_STR((KC_P), "plugins/", (
+                L_STR((KC_T), "tmux-\t")
+            )),
+        )),
+        L_STR((KC_H), "hypr/"),
+        L_STR((KC_L), "lazygit/"),
+        L_STR((KC_S), "stagecoach/"),
+        L_STR((KC_Q), "quickshell/", (
+            L_STR((KC_I), "ii")
+        )),
+        L_STR((KC_N), "nvim/", (
+            L_STR((KC_L), "lua/", (
+                L_STR((KC_I), "init.lua")
+            )),
+        )),
+        L_STR((KC_A), "alacritty/"),
+        L_STR((KC_M), "mpv/"),
+        L_STR((KC_Z), "zsh/")
     )),
-    L_STR((KC_S), "~/src/"),
-    L_STR((KC_L), "~/.local/"),
-    L_STR((KC_D, KC_F), " ~/projects/staffily-feature/"),
-    L_STR((KC_D, KC_D),  " ~/projects/staffily/")
 )
 
 LEADER_LAYERS(
@@ -514,11 +556,46 @@ LEADER_LAYERS(
         L_FN((KC_Y), tmux_yank_current_line),
         L_FN((KC_SLSH), tmux_search_reverse),
         L_FN((KC_LBRC), tmux_copy_mode_head_start),
-        L_STR((KC_DOT), "~/.pi/agent/"),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         L_STR((KC_BSLS, KC_C), "\e " "belC | g \"\"" SS_TAP(X_LEFT)),
-        L_STR((KC_D, KC_F), "~/projects/staffily-feature/"),
-        L_STR((KC_GRV), "~/"),
+        L_STR((KC_GRV), "~/", (
+            L_STR((KC_DOT), ".", (
+                L_STR((KC_G), "gitconfig", (
+                    L_STR((KC_I), L_BSPC(6) "ignore")
+                )),
+                L_STR((KC_P), "pi/agent/", (
+                    L_STR((KC_A), "auth.json"),
+                    L_STR((KC_S), "settings.json")
+                )),
+                L_STR((KC_S), "ssh", (
+                    L_STR((KC_C), "config")
+                )),
+                L_STR((KC_Z), "zsh_history")
+            )),
+            L_STR((KC_D), "Documents/", (
+                L_STR((KC_M), "Models/"),
+                L_STR((KC_O), L_BSPC(8) "wnloads/")
+            )),
+            L_STR((KC_G), "Games/"),
+            L_STR((KC_S), "src/")
+        )),
+        L_STR((KC_L), "~/.local/", (
+            L_STR((KC_H), "share/"),
+            L_STR((KC_T), "state/", (
+                L_STR((KC_S), "skilldozer/")
+            )),
+            L_STR((KC_S), "s", (
+                L_STR((KC_H), "hare/"),
+                L_STR((KC_T), "tate/", (
+                    L_STR((KC_S), "skilldozer/")
+                )),
+                L_STR((KC_S), "tate/strata/launch")
+            )),
+        )),
+        // L_STR((KC_P), ""),
+        L_STR((KC_S), "staffily/", (
+            L_STR((KC_F), "\b-feature")
+        )),
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )

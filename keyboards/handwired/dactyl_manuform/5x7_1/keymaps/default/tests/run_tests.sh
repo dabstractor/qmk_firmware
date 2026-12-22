@@ -114,3 +114,6 @@ cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_
 printf '%s\n' '#include "../leader_layers.c"' 'LEADER_NAMESPACE(DEAD_LEADER)' | cc "${LEADER_CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: an empty LEADER_NAMESPACE compiled"; exit 1; }
 grep -q -E 'requires [0-9]+ arguments|empty table' "$TMP/err.txt" || { cat "$TMP/err.txt"; exit 1; }
 echo "ok: an empty LEADER_NAMESPACE fails the build"
+# L_BSPC(n) / L_REP(n, x): n is 1..16. Anything else must not compile.
+printf '%s\n' '#include "../leader_layers.c"' 'const char* too_many = L_BSPC(17);' | cc "${LEADER_CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: L_BSPC(17) compiled"; exit 1; }
+echo "ok: L_BSPC(17) fails the build"
