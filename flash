@@ -72,5 +72,73 @@ fi
 
 cd "$FIELD_KIT_DIR"
 
-# Run the Python module with all arguments passed through
-exec "$PY_WITH_HID" -m qmk_field_kit "$@"
+# ------------------------------------------------------------------
+# Audible cues, Wayland session only: a ding the instant the bootloader
+# device appears on USB, a chime when the flash exits 0. Pick sounds by
+# name from /usr/share/sounds/freedesktop/stereo (avoid the sub-0.2 s blips).
+# Nothing here can affect the flash: no player or no sound file just means
+# silence.
+# ------------------------------------------------------------------
+on_wayland() { [ -n "${WAYLAND_DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = wayland ]; }
+cue() {  # cue <freedesktop sound name> [fallback tone, Hz]
+    on_wayland || return 0
+    local f="/usr/share/sounds/freedesktop/stereo/$1.oga" player
+    player=$(command -v paplay || command -v pw-play || true)
+    if [ -r "$f" ] && [ -n "$player" ]; then
+        "$player" "$f" </dev/null >/dev/null 2>&1 &
+    elif command -v play >/dev/null; then
+        play -nq synth 0.4 sine "${2:-880}" </dev/null >/dev/null 2>&1 &
+    fi
+}
+
+# RP2040 in bootloader mode is USB 2e8a:0003 ("RP2 Boot"); the running
+# firmware is a different device, so this is true only after the reboot the
+# kit triggers post-compile. Bash builtins only: no process is spawned per poll.
+USB_DEVICES=/sys/bus/usb/devices
+bootloader_on_bus() {
+    local d v p
+    for d in "$USB_DEVICES"/*; do
+        [ -f "$d/idVendor" ] || continue
+        read -r v < "$d/idVendor"
+        read -r p < "$d/idProduct"
+        if [ "$v" = 2e8a ] && [ "$p" = 0003 ]; then return 0; fi
+    done
+    return 1
+}
+ding() {  # once per run, whichever watcher sees the device first
+    if [ -z "${ding_us:-}" ]; then ding_us=${EPOCHREALTIME/./}; cue message-new-instant 880; fi
+}
+watch() {  # relay the kit's stdout; every 150 ms spent waiting, check the bus
+    kit_pid=$!
+    local line rc
+    while :; do
+        line=""; rc=0
+        IFS= read -r -t 0.15 line || rc=$?
+        if [ -n "$line" ]; then  # a whole line, or a partial one (the kit's progress dots)
+            if [ "$rc" -eq 0 ]; then printf '%s\n' "$line"; else printf '%s' "$line"; fi
+        fi
+        if [ "$rc" -eq 1 ]; then break; fi  # EOF: the kit has exited
+        case $line in *"bootloader device detected"*) ding ;; esac  # the kit's own detection, as a fallback
+        if bootloader_on_bus; then ding; fi
+    done
+    return 0
+}
+
+# Run the kit with stdout through the loop above; stdin and stderr stay on the
+# terminal and the exit status is still the kit's own.
+export PYTHONUNBUFFERED=1
+status=0
+kit_pid=""
+watch < <("$PY_WITH_HID" -m qmk_field_kit "$@")
+wait "$kit_pid" || status=$?
+if [ "$status" -eq 0 ]; then
+    if [ -n "${ding_us:-}" ]; then  # never less than a beat after the ding, so the two stay distinct
+        us=$(( ${EPOCHREALTIME/./} - ding_us ))
+        if [ "$us" -lt 1500000 ]; then
+            printf -v beat '%d.%06d' $(( (1500000 - us) / 1000000 )) $(( (1500000 - us) % 1000000 ))
+            sleep "$beat"
+        fi
+    fi
+    cue complete 1320
+fi
+exit "$status"
