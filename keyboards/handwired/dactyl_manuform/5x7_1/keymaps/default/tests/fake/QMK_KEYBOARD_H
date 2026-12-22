@@ -26,6 +26,7 @@ enum {
     KC_ESC = 0x29,
     KC_BSPC = 0x2A,
     KC_SPC = 0x2C,
+    KC_V = 0x19,
     KC_CAPS = 0x39,
     KC_LCTL = 0xE0,
     KC_LSFT = 0xE1,
@@ -92,6 +93,8 @@ uint16_t keycode_config(uint16_t code);
 #define MOD_MASK_SHIFT (MOD_BIT(KC_LSFT) | MOD_BIT(KC_RSFT))
 #define MOD_MASK_ALT (MOD_BIT(KC_LALT) | MOD_BIT(KC_RALT))
 #define MOD_MASK_GUI (MOD_BIT(KC_LGUI) | MOD_BIT(KC_RGUI))
+// action_layer.h — 32-bit, as in the keymap's LAYER_STATE_32BIT build
+typedef uint32_t layer_state_t;
 // host.h / action.h
 typedef union {
     uint8_t raw;

@@ -1002,22 +1002,22 @@ static void test_mod_dispatch(void) {
     // modifier untouched afterwards.
     cmt_log_clear();
     tmux_win_prev(0, NULL); // nothing held → last session
-    LOG_EQUAL("MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0F", "CODE-0x0F", "MOD-0x02");
+    LOG_EQUAL("MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x19", "CODE-0x19", "MOD-0x02");
     CHECK(fake_mods == 0);
     cmt_log_clear();
     fake_mods = MOD_BIT(KC_RSFT); // Shift → last pane, sent without that Shift
     tmux_win_prev(0, NULL);
-    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0A", "CODE-0x0A", "MOD-0x02", "MOD+0x20");
+    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "CODE+0x19", "CODE-0x19", "MOD+0x20");
     CHECK(fake_mods == MOD_BIT(KC_RSFT));
     cmt_log_clear();
     fake_mods = lalt; // Alt → last window
     tmux_win_prev(0, NULL);
-    LOG_EQUAL("MOD-0x04", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x05", "CODE-0x05", "MOD-0x02", "MOD+0x04");
+    LOG_EQUAL("MOD-0x04", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x01", "CODE+0x19", "CODE-0x19", "MOD-0x01", "MOD+0x04");
     CHECK(fake_mods == lalt);
     cmt_log_clear();
     fake_mods = MOD_BIT(KC_RSFT) | lalt; // both → Shift's action, once
     tmux_win_prev(0, NULL);
-    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "MOD+0x02", "CODE+0x0A", "CODE-0x0A", "MOD-0x02", "MOD+0x20");
+    LOG_EQUAL("MOD-0x20", "MOD+0x01", "CODE+0x2C", "CODE-0x2C", "MOD-0x01", "CODE+0x19", "CODE-0x19", "MOD+0x20");
     CHECK(fake_mods == (MOD_BIT(KC_RSFT) | lalt));
     fake_mods = 0;
 }

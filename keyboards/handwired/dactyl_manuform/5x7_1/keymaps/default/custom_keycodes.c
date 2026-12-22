@@ -160,17 +160,18 @@ void send_tmux_leader(void) {
 
 void tmux_last_window(uint16_t keycode, keyrecord_t *record) {
     send_tmux_leader();
-    combo(KC_LSFT, KC_B);
+    combo(KC_LCTL, KC_V); // prefix+C-v
 }
 
 void tmux_last_session(uint16_t keycode, keyrecord_t *record) {
     send_tmux_leader();
-    combo(KC_LSFT, KC_L);
+    combo(KC_LSFT, KC_V); // prefix+V (session-history toggle)
 }
 
 void tmux_last_pane(uint16_t keycode, keyrecord_t *record) {
     send_tmux_leader();
-    combo(KC_LSFT, KC_G);
+    register_code(KC_V); // prefix+v
+    unregister_code(KC_V);
 }
 
 void tmux_history_back(uint16_t keycode, keyrecord_t *record) {
