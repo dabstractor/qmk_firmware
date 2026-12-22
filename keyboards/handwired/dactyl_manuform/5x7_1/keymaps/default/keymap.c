@@ -515,6 +515,7 @@ LEADER_LAYERS(
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         L_STR((KC_BSLS, KC_C), "\e " "belC | g \"\"" SS_TAP(X_LEFT)),
         L_STR((KC_D, KC_F), "~/projects/staffily-feature/"),
+        L_STR((KC_GRV), "~/"),
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )
