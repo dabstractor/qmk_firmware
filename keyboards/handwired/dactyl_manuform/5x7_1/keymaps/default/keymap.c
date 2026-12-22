@@ -586,8 +586,10 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     check_vim_lazy_insert();
 
     // Powerscroll kill-switch: must run BEFORE the vim handler so keypresses
-    // that vim mode consumes still halt running scrolls (encoder turns and the
-    // hold key are exempt inside the check). Scheduling/multiplier logic stays
+    // that vim mode consumes still halt running scrolls (only powerscroll's own
+    // inputs are exempt inside the check: encoder turns and the
+    // POWERSCROLL_HOLD multiplier, which only ever add to a stream).
+    // Scheduling/multiplier logic stays
     // in powerscroll_process below — deliberately AFTER vim, so vim keeps
     // first claim on encoder turns bound to basic keycodes (e.g. _CMD's
     // KC_BSPC/KC_SPC) when powerscroll isn't engaged.
@@ -692,6 +694,17 @@ layer_state_t layer_state_set_user(layer_state_t state) {
         }
     }
 
+    // Powerscroll: a layer change retires every running scroll stream — it is
+    // still tapping the keycode the encoder had on the OLD layer. `layer_state`
+    // still holds the outgoing state here, so a no-op re-set halts nothing.
+    powerscroll_halt_check_layer(state, layer_state);
+
+    return state;
+}
+
+// Same kill for default-layer switches (toggle_default_layer).
+layer_state_t default_layer_state_set_user(layer_state_t state) {
+    powerscroll_halt_check_layer(state, default_layer_state);
     return state;
 }
 

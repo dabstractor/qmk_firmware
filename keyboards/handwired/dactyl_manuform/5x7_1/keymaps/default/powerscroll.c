@@ -16,6 +16,17 @@
 #    define MAX_POWERSCROLL_STREAMS 4
 #endif
 
+// Kill-switches — ON unless the keymap's config.h sets one to 0. A running
+// stream is retired by any key press other than powerscroll's own inputs (an
+// encoder turn, the POWERSCROLL_HOLD multiplier), and by any layer change.
+#ifndef POWERSCROLL_HALT_ON_KEYPRESS
+#    define POWERSCROLL_HALT_ON_KEYPRESS 1
+#endif
+
+#ifndef POWERSCROLL_HALT_ON_LAYER_CHANGE
+#    define POWERSCROLL_HALT_ON_LAYER_CHANGE 1
+#endif
+
 // Activator: custom keycode POWERSCROLL_HOLD. While held, multiply encoder output.
 
 // Forward declarations for existing helpers defined elsewhere
@@ -185,11 +196,13 @@ static void stop_conflicting_streams(uint16_t new_keycode) {
 
 // Stop every running stream. Wheel taps are atomic (tap_code16 registers and
 // unregisters before returning), so halting is just "send no further taps" —
-// there is never held state to unwind.
-static void powerscroll_halt_all(void) {
+// there is never held state to unwind. `reason` only names the trigger in
+// the log.
+static void powerscroll_halt_all(const char *reason) {
+    (void)reason;
     for (int i = 0; i < MAX_POWERSCROLL_STREAMS; i++) {
         if (powerscroll_streams[i].is_active) {
-            uprintf("POWERSCROLL: halting stream %d (ID %d) on unrelated keypress\n", i, powerscroll_streams[i].stream_id);
+            uprintf("POWERSCROLL: halting stream %d (ID %d) on %s\n", i, powerscroll_streams[i].stream_id, reason);
             powerscroll_streams[i].is_active = false;
         }
     }
@@ -197,25 +210,45 @@ static void powerscroll_halt_all(void) {
 
 // Kill-switch, called from the TOP of process_record_user — before the vim
 // handler and everything else — so keys that vim mode consumes (or that any
-// later handler swallows) still halt the scroll. Exempts powerscroll's own
-// machinery: the POWERSCROLL_HOLD key and encoder events (turning the knob to
-// steer/extend a running scroll must not kill it).
+// later handler swallows) still halt the scroll.
+//
+// Powerscroll's own two inputs are exempt, and ONLY these two: an encoder
+// turn and the POWERSCROLL_HOLD key. Both are additive — a turn feeds the
+// stream, and the hold key is the multiplier that scales the next turn — so
+// neither can ever stop a stream, only add to it. Every other press halts all
+// streams.
 //
 // Safe against synthetic keys (vim motion replays, macros, and powerscroll's
 // own tap_code16 wheel taps): QMK's tap/register path injects directly into
 // the keyboard report and never re-enters process_record_user, so only
 // physical presses reach this check.
 void powerscroll_halt_check(uint16_t keycode, keyrecord_t *record) {
-#ifdef POWERSCROLL_HALT_ON_KEYPRESS
+#if POWERSCROLL_HALT_ON_KEYPRESS
     if (!record->event.pressed) return;
-    if (keycode == POWERSCROLL_HOLD) return;
+    if (keycode == POWERSCROLL_HOLD) return; // the multiplier: never stops a stream
 #    if defined(ENCODER_ENABLE) && defined(ENCODER_MAP_ENABLE)
-    if (IS_ENCODEREVENT(record->event)) return;
+    if (IS_ENCODEREVENT(record->event)) return; // a turn: never stops a stream
 #    endif
-    powerscroll_halt_all();
+    powerscroll_halt_all("keypress");
 #else
     (void)keycode;
     (void)record;
+#endif
+}
+
+// Layer-change kill-switch, called from layer_state_set_user (and its
+// default-layer twin) with the INCOMING state and the OUTGOING global it
+// replaces — QMK still holds the old value there while the hook runs, which is
+// how a real change is told from a no-op re-set (layer_on() of a layer that is
+// already on). A running stream keeps tapping the keycode the encoder had on
+// the OLD layer, which the new layer's encoder map no longer means, so every
+// stream is retired. Off only when config.h sets POWERSCROLL_HALT_ON_LAYER_CHANGE to 0.
+void powerscroll_halt_check_layer(layer_state_t state, layer_state_t previous) {
+#if POWERSCROLL_HALT_ON_LAYER_CHANGE
+    if (state != previous) powerscroll_halt_all("layer change");
+#else
+    (void)state;
+    (void)previous;
 #endif
 }
 

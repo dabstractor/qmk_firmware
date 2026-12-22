@@ -60,7 +60,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #define POWERSCROLL_LEVEL 10 // over 9000
 #define POWERSCROLL_DELAY_MS 0
-#define POWERSCROLL_HALT_ON_KEYPRESS
+// Powerscroll kill-switches are ON by default (defaults live in powerscroll.c):
+// any key press other than an encoder turn or the POWERSCROLL_HOLD multiplier,
+// and any layer change, retires running scroll streams. Opt out of either by
+// defining it to 0 here — nothing needs defining to keep them on.
+//   #define POWERSCROLL_HALT_ON_KEYPRESS     0
+//   #define POWERSCROLL_HALT_ON_LAYER_CHANGE 0
 
 // VIA runtime keymap editor
 // ---------------------------------------------------------------------------

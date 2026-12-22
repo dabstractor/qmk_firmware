@@ -26,7 +26,17 @@ bool handle_encoder_update(uint8_t index, bool clockwise);
 void powerscroll_matrix_scan(void);
 
 // Kill-switch: call from the TOP of process_record_user (before vim mode and
-// every other consumer) on every event. Presses of any key that isn't
-// powerscroll machinery (the hold key, encoder turns) halt all running
-// streams. Compiled out unless POWERSCROLL_HALT_ON_KEYPRESS is defined.
+// every other consumer) on every event. Any press halts all running streams
+// except powerscroll's own two inputs: encoder turns (which feed the stream)
+// and the POWERSCROLL_HOLD key (the multiplier) — both only ever add to a
+// stream. Releases never halt. On by default; off only when config.h defines
+// POWERSCROLL_HALT_ON_KEYPRESS to 0.
 void powerscroll_halt_check(uint16_t keycode, keyrecord_t *record);
+
+// Layer-change kill-switch: call from layer_state_set_user and
+// default_layer_state_set_user with the incoming state and the outgoing global
+// it replaces (layer_state / default_layer_state, which still hold the old
+// value inside those hooks). A real change halts all running streams; a no-op
+// re-set halts nothing. On by default; off only when config.h defines
+// POWERSCROLL_HALT_ON_LAYER_CHANGE to 0.
+void powerscroll_halt_check_layer(layer_state_t state, layer_state_t previous);
