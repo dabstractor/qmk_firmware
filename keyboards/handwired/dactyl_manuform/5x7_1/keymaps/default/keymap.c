@@ -499,7 +499,10 @@ LEADER_GLOBAL(
     L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
     L_STR((KC_P), "~/projects/"),
     L_STR((KC_D), "~/Downloads/"),
-    L_STR((KC_C), "~/.config/"),
+    L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
+        L_STR((KC_T), "tmux"),
+        L_STR((KC_H), "hypr"),
+    )),
     L_STR((KC_S), "~/src/"),
     L_STR((KC_L), "~/.local/"),
     L_STR((KC_D, KC_F), " ~/projects/staffily-feature/"),
