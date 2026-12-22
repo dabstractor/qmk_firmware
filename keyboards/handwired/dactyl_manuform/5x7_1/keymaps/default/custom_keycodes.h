@@ -99,6 +99,10 @@ void clear_all_options(uint16_t keycode, keyrecord_t *record);
 
 // No-arg helper, callable by name from SL_FN/LL_FN like any handler.
 void send_tmux_leader(void);
+
+// Tap of TD_LEAD_FN (tap_dance.c): start the main leader's table, or cancel the
+// running sequence. Machinery: leader_layers.c.
+void leader_toggle(void);
 // Chord action for CUSTOM_MOD_TAP_CHORDS rows in keymap.c: both thumb Shifts.
 void caps_lock_chord(void);
 

@@ -1,0 +1,99 @@
+#pragma once
+// Host stand-in for QMK_KEYBOARD_H: just enough for the super_leader engine and
+// leader_layers.c to compile and run on the host (tests/test_leader_tree.c).
+// Keycode values are illustrative, not QMK's. run_tests.sh selects this file with
+// -Ifake/leader and -DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>.
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define PROGMEM
+#define PSTR(s) (s)
+static inline uint16_t pgm_read_word(const void* p) { return *(const uint16_t*)p; }
+#define NO_DEBUG
+#define TAP_CODE_DELAY 0
+#define REPEAT_KEY_ENABLE
+// Must expand to something valid at file scope, where the engine invokes it.
+#define ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(a, b, c) typedef int community_modules_api_##a##_##b##_##c##_checked;
+// Mirrors the keymap's config.h.
+#define SUPER_LEADER_TIMEOUT 350
+#define SUPER_LEADER_NO_INIT_TIMEOUT
+
+// ---- keycodes (US-layout numbering for the basics) --------------------------
+enum {
+    KC_NO = 0x0000,
+    KC_A = 0x04, KC_B, KC_C, KC_D, KC_E, KC_F, KC_G, KC_H, KC_I, KC_J, KC_K, KC_L, KC_M,
+    KC_N, KC_O, KC_P, KC_Q, KC_R, KC_S, KC_T, KC_U, KC_V, KC_W, KC_X, KC_Y, KC_Z,
+    KC_1 = 0x1E, KC_2, KC_3, KC_4, KC_5, KC_6, KC_7, KC_8, KC_9, KC_0,
+    KC_ENT = 0x28, KC_ESC, KC_BSPC, KC_TAB, KC_SPC,
+    KC_BSLS = 0x2D, KC_SCLN, KC_QUOT, KC_GRV, KC_COMM, KC_DOT, KC_SLSH,
+    KC_LBRC = 0x36, KC_RBRC,
+    KC_LEFT = 0x50, KC_RGHT, KC_DOWN, KC_UP,
+    KC_LCTRL = 0xE0, KC_LSHIFT, KC_LALT, KC_LGUI, KC_RCTRL, KC_RSHIFT, KC_RALT, KC_RGUI
+};
+#define MODIFIER_KEYCODE_RANGE KC_LCTRL ... KC_RGUI
+
+#define QK_KB 0x7E00
+#define QK_KB_0 0x7E00
+#define LEADER 0x7EB0
+
+enum {
+    QK_MOD_TAP = 0x2000,           QK_MOD_TAP_MAX = 0x3FFF,
+    QK_LAYER_TAP = 0x4000,         QK_LAYER_TAP_MAX = 0x4FFF,
+    QK_TO = 0x5000,                QK_TO_MAX = 0x50FF,
+    QK_MOMENTARY = 0x5200,         QK_MOMENTARY_MAX = 0x52FF,
+    QK_ONE_SHOT_MOD = 0x5A00,      QK_ONE_SHOT_MOD_MAX = 0x5A1F,
+    QK_ONE_SHOT_LAYER = 0x5B00,    QK_ONE_SHOT_LAYER_MAX = 0x5B0F,
+    QK_TOGGLE_LAYER = 0x5500,      QK_TOGGLE_LAYER_MAX = 0x55FF,
+    QK_LAYER_TAP_TOGGLE = 0x5600,  QK_LAYER_TAP_TOGGLE_MAX = 0x56FF
+};
+#define QK_ONE_SHOT_MOD_GET_MODS(kc) ((kc) & 0x1F)
+#define QK_ONE_SHOT_LAYER_GET_LAYER(kc) ((kc) & 0x0F)
+#define IS_QK_ONE_SHOT_LAYER(kc) ((kc) >= QK_ONE_SHOT_LAYER && (kc) <= QK_ONE_SHOT_LAYER_MAX)
+enum { ONESHOT_START, ONESHOT_PRESSED, ONESHOT_OTHER_KEY_PRESSED, ONESHOT_OTHER_KEY_RELEASED };
+static inline uint16_t get_tap_keycode(uint16_t keycode) { return keycode; }
+
+// ---- send_string macros -------------------------------------------------------
+#define X_BSPC "\x2a"
+#define X_ENTER "\x28"
+#define X_TAB "\x2b"
+#define X_LEFT "\x50"
+#define SS_TAP(keycode) "\1\1" keycode
+
+// ---- key records --------------------------------------------------------------
+typedef struct { uint8_t col; uint8_t row; } keypos_t;
+typedef struct { keypos_t key; uint16_t time; bool pressed; } keyevent_t;
+typedef struct { uint16_t count; bool interrupted; bool pressed; } tap_t;
+typedef struct { keyevent_t event; uint16_t keycode; tap_t tap; } keyrecord_t;
+#define KEYEQ(a, b) ((a).row == (b).row && (a).col == (b).col)
+// Parameter names differ from the designators: the preprocessor substitutes a
+// parameter wherever its name appears, even right after a '.'.
+#define MAKE_KEYEVENT(c, r, p) \
+    ((keyevent_t){ .key = (keypos_t){ .col = (c), .row = (r) }, .pressed = (p), .time = 0 })
+
+// ---- layers, modifiers, time, output: defined by the test ---------------------
+typedef uint32_t layer_state_t;
+extern layer_state_t layer_state;
+uint8_t get_highest_layer(layer_state_t state);
+
+uint8_t get_mods(void);
+void    set_mods(uint8_t mods);
+void    clear_mods(void);
+uint8_t get_oneshot_mods(void);
+void    set_oneshot_mods(uint8_t mods);
+void    clear_oneshot_mods(void);
+void    add_oneshot_mods(uint8_t mods);
+void    send_keyboard_report(void);
+void    clear_keyboard(void);
+void    set_oneshot_layer(uint8_t layer, uint8_t state);
+
+uint16_t timer_read(void);
+bool     timer_expired(uint16_t current, uint16_t deadline);
+
+void process_record(keyrecord_t* record);
+void send_string_P(const char* str);
+
+// The engine logs unconditionally inside process_output_event().
+#define dprintf(...) do { } while (0)
+const char* get_keycode_string(uint16_t keycode);

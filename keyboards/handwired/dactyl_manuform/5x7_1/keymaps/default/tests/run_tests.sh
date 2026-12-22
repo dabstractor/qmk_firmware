@@ -97,3 +97,20 @@ expect_reject "dispatch: wrong-shaped handler" "compatible|_Generic" "$(md 'MOD_
 expect_reject "dispatch: bare non-handler argument" "compatible|_Generic" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_SHIFT, MOD_MASK_ALT, tmux_last_session);')"
 expect_reject "dispatch: missing default handler" "MOD_DISPATCH_ERROR_even_argument_count" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_SHIFT, tmux_last_pane, MOD_MASK_ALT, tmux_last_window);')"
 expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md 'MOD_DISPATCH(keycode, record, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, MOD_MASK_CTRL, ctrl_c, tmux_last_session);')"
+
+# ---- leader tree: real engine + real machinery, scripted key events -------------
+# tests/fake/leader is a stand-in QMK header. The engine compiles as its own
+# object, so its weak hooks and the keymap's real ones meet exactly as in firmware.
+LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
+LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
+# The real leader tables, cut VERBATIM from ../keymap.c for the table audit.
+awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c > "$TMP/leader_tables.inc"
+awk '/^LEADER_LAYERS\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
+grep -q 'KC_C), "~/.config' "$TMP/leader_tables.inc" || { echo "could not extract the leader tables from keymap.c"; exit 1; }
+cc "${LEADER_CFLAGS[@]}" -Wno-unused-parameter -c "$LEADER_ENGINE/super_leader.c" -o "$TMP/super_leader.o"
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"
+"$TMP/test_leader_tree"
+# A namespace with no rows must not compile: an empty table makes the key dead.
+printf '%s\n' '#include "../leader_layers.c"' 'LEADER_NAMESPACE(DEAD_LEADER)' | cc "${LEADER_CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: an empty LEADER_NAMESPACE compiled"; exit 1; }
+grep -q -E 'requires [0-9]+ arguments|empty table' "$TMP/err.txt" || { cat "$TMP/err.txt"; exit 1; }
+echo "ok: an empty LEADER_NAMESPACE fails the build"

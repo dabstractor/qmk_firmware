@@ -35,6 +35,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #define SUPER_LEADER_TIMEOUT 350 // per-key, matches the old leader_key timeout
 #define SUPER_LEADER_NO_INIT_TIMEOUT // think as long as needed before the first key (old LEADER_NO_TIMEOUT behavior)
+#define LEADER_TREE_CHILD_TIMEOUT 2000 // after a parent's output: ms to press its first child key (0 = until the next key)
 
 #define RETRO_TAPPING
 #define RETRO_TAPPING_PER_KEY

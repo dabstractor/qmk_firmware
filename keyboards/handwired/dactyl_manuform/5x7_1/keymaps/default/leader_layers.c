@@ -1,40 +1,71 @@
 // leader_layers.c — machinery for the LEADER SEQUENCES section of keymap.c.
-// Write once, never touch: every leader definition — global and per-layer —
-// lives in keymap.c; this file only turns those definitions into the
-// super_leader module's runtime behavior.
+// Write once, never touch: every leader definition — global, per-layer, extra
+// leader keys, and the leader tree — lives in keymap.c; this file only turns
+// those definitions into the super_leader module's runtime behavior.
+// Full spec: LEADER_TREE_SPEC.md in the keyboard directory.
+//
+// HOW TO USE IT — all of this is written in keymap.c's LEADER SEQUENCES section
+// (the trigger key row is the one exception, noted at the bottom):
+//
+//   LEADER_GLOBAL(                           // fires on every layer
+//       L_FN((KC_SPC), clear_all_options),   // any handler by name
+//       L_KEY((KC_X), KC_LEFT),              // keycode; re-enters process_record_user
+//       L_STR((KC_P), "~/projects/"),        // leaf: types when P is pressed
+//       L_STR((KC_C), "~/.config/", (        // parent: types NOW, then arms its children
+//           L_STR((KC_T), "tmux"),           //   <leader> c t  ->  ~/.config/tmux
+//           L_STR((KC_H), "hypr"),           //   <leader> c h  ->  ~/.config/hypr
+//           L_STR((KC_N), "nvim", (          //   children nest without limit
+//               L_STR((KC_I), "/init.lua"),  //     <leader> c n i  ->  ~/.config/nvim/init.lua
+//           )),
+//       )),
+//   )
+//   LEADER_LAYERS(                           // entries scoped to one app layer
+//       L_LAYER(_TERMINAL,
+//           L_STR((KC_DOT), "~/.pi/agent/"),
+//       )
+//   )
+//   LEADER_NAMESPACE(HYPR_LEADER,            // a second leader key gets its own table:
+//       L_STR((KC_R), "resize"),             //   same entry shapes, L_LAYER allowed inside,
+//   )                                        //   and it never sees LEADER_GLOBAL's rows
+//   … and its key, in CUSTOM_KEYS:  { HYPR_LEADER, L_START(HYPR_LEADER) },
+//
+// The third argument to any L_* entry is always a parenthesized list of children.
+// A child that should not merely append starts with backspaces:
+//   L_STR((KC_R), SS_TAP(X_BSPC) SS_TAP(X_BSPC) "projects/")
+//
+// After a parent's output, its child window stays armed for LEADER_TREE_CHILD_TIMEOUT
+// ms (config.h; 0 = until the next key). Any key that is not one of its children
+// closes the window and is typed normally; the parent's output is never undone.
 //
 // How it works (for the curious, not for editing):
-//   * The module's own introspected table (super_leader.def) is left EMPTY —
-//     the .def file is a permanent stub. Instead, keymap.c defines two
-//     sizeof-counted tables via the public L_* macros below, and this
-//     file drives matching entirely through the module's documented hook
-//     super_leader_add_user(): after each typed key, global entries are
-//     matched first, then the bound layer's entries — so a layer entry
-//     shadows a global one on an exact key collision, and all resolution
-//     semantics (longest match, immediate resolve, replay of divergent
-//     keys, timeout, held-key outputs) stay module-native.
-//   * When a leader sequence starts, super_leader_start_user() snapshots the
-//     app layer (utility layers _NUMPAD/_FN/_CMD/_MOUSE masked out, per the
-//     layers.c convention) and binds that layer's block for the sequence's
-//     duration — the module ignores layer keys mid-sequence, so "the layer
-//     LEADER was pressed on" is the only coherent per-layer definition.
-//   * L_FN callbacks ride the LEADER_BRIDGE compile-time trampoline from
-//     custom_keycodes.h — any handler by name, no wrappers ever.
+//   * The module's own introspected table (super_leader.def) stays EMPTY. Matching
+//     is driven entirely through the module's documented hooks: global rows first,
+//     then the rows of the L_LAYER block for the app layer active when the leader
+//     was pressed (utility layers masked out), so a layer entry shadows a global
+//     one on an exact path collision — the whole node, children included.
+//   * A parent that matches is handed to the engine wrapped in one callback. The
+//     engine resolves it like any match and calls that callback to emit; the
+//     callback then restarts the engine with the parent's children bound. All of
+//     this is synchronous inside the parent's key event, so the window is armed
+//     before any later key can arrive, and no engine code changes.
+//   * L_FN callbacks ride the LEADER_BRIDGE trampoline from custom_keycodes.h.
 #include QMK_KEYBOARD_H
 #include "super_leader.h"
 #include "custom_keycodes.h"
 #include "./layers.c"
 
+#ifndef LEADER_TREE_CHILD_TIMEOUT
+#error "Define LEADER_TREE_CHILD_TIMEOUT in config.h: ms to press the first child key after a parent (0 = until the next key)."
+#endif
+_Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30000,
+               "LEADER_TREE_CHILD_TIMEOUT: 0 (indefinite) or at most 30000 ms");
+
 // ---- Public entry macros (persistent — used by keymap.c's tables) ----------
 // Entries are ordinary comma-separated initializer rows — standard C style,
-// trailing comma optional. Inside L_LAYER blocks the same shapes apply; the
-// layer is inherited from the enclosing block.
+// trailing comma optional. Inside L_LAYER blocks and child lists the same shapes
+// apply. Every entry takes an optional third argument: ( children… ).
 #define L_KEYS1_(...) (const uint16_t[]){ __VA_ARGS__, SUPER_LEADER_END }
 #define L_KEYS(keys_) L_KEYS1_ keys_
-#define L_STR(keys_, str_) { .keys = L_KEYS(keys_), .output = SUPER_LEADER_STR(str_) }
-#define L_KEY(keys_, kc_)  { .keys = L_KEYS(keys_), .output = SUPER_LEADER_KEY(kc_) }
-#define L_UNI(keys_, str_) { .keys = L_KEYS(keys_), .output = SUPER_LEADER_UNI(str_) }
-#define L_FN(keys_, fn_)   { .keys = L_KEYS(keys_), .output = SUPER_LEADER_FUN(LEADER_BRIDGE(fn_), fn_) }
 #define L_PW(...) __VA_ARGS__ SS_TAP(X_ENTER) // password, then Enter
 
 // zk-kb number codegen: single digit 0 = !-10, 1-9 = !-N (:N variant for 1);
@@ -57,67 +88,272 @@
     L_ZK_CMD_ELEMS(5), L_ZK_CMD_ELEMS(6), L_ZK_CMD_ELEMS(7), L_ZK_CMD_ELEMS(8), \
     L_ZK_CMD_ELEMS(9)
 
+// Argument-count overloading: the two-argument forms are exactly the old rows.
+#define LEADER_ARG3_(_1, _2, _3, N, ...) N
+#define LEADER_EXPAND_(...) __VA_ARGS__
+#define L_ENTRY_(name_, ...) LEADER_EXPAND_(LEADER_ARG3_(__VA_ARGS__, name_##_3_, name_##_2_)(__VA_ARGS__))
+#define L_KIDS_(...)  (const leader_node_t[]){ __VA_ARGS__ }
+#define L_KIDS_N_(...) (sizeof(L_KIDS_(__VA_ARGS__)) / sizeof(leader_node_t))
+#define L_ROW_(keys_, out_)          { .keys = L_KEYS(keys_), .output = (out_) }
+#define L_ROW_K_(keys_, out_, kids_) { .keys = L_KEYS(keys_), .output = (out_), .kids = L_KIDS_ kids_, .kid_count = L_KIDS_N_ kids_ }
+#define L_STR(...) L_ENTRY_(L_STR, __VA_ARGS__)
+#define L_STR_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_STR(str_))
+#define L_STR_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_STR(str_), kids_)
+#define L_KEY(...) L_ENTRY_(L_KEY, __VA_ARGS__)
+#define L_KEY_2_(keys_, kc_) L_ROW_(keys_, SUPER_LEADER_KEY(kc_))
+#define L_KEY_3_(keys_, kc_, kids_) L_ROW_K_(keys_, SUPER_LEADER_KEY(kc_), kids_)
+#define L_UNI(...) L_ENTRY_(L_UNI, __VA_ARGS__)
+#define L_UNI_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_UNI(str_))
+#define L_UNI_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_UNI(str_), kids_)
+#define L_FN(...) L_ENTRY_(L_FN, __VA_ARGS__)
+#define L_FN_2_(keys_, fn_)   L_ROW_(keys_, SUPER_LEADER_FUN(LEADER_BRIDGE(fn_), fn_))
+#define L_FN_3_(keys_, fn_, kids_) L_ROW_K_(keys_, SUPER_LEADER_FUN(LEADER_BRIDGE(fn_), fn_), kids_)
+
+// A per-layer block is one tagged row whose entries ride in .kids. The tag is the
+// app layer + 1, so 0 stays free for "every layer". The row ends in a comma, so
+// blocks sit back to back without one between them, as keymap.c already does.
+#define L_LAYER(layer_, ...)                                                                      \
+    { .keys = NULL, .layer = (layer_) + 1, .kids = L_KIDS_(__VA_ARGS__), .kid_count = L_KIDS_N_(__VA_ARGS__) },
+
 // Table wrappers — entry counts are derived from sizeof, so entries are
 // plain comma-separated rows and a trailing comma is genuinely optional.
-#define LEADER_GLOBAL(...)                                                \
-    const super_leader_sequence_t leader_seqs_global[] = { __VA_ARGS__ }; \
-    const uint8_t leader_seqs_global_count =                              \
+#define LEADER_GLOBAL(...)                                                 \
+    const leader_node_t leader_seqs_global[] = { __VA_ARGS__ };            \
+    const uint8_t leader_seqs_global_count =                               \
         sizeof(leader_seqs_global) / sizeof(leader_seqs_global[0]);
 #define LEADER_LAYERS(...) \
-    const leader_layer_block_t leader_layer_blocks[_MOUSE + 1] = { __VA_ARGS__ };
+    const leader_node_t leader_layer_rows[] = { __VA_ARGS__ }; \
+    const uint8_t leader_layer_rows_count = sizeof(leader_layer_rows) / sizeof(leader_layer_rows[0]);
 
-// Per-layer blocks: designated-init element of the layer-indexed table.
-#define L_LAYER(layer_, ...)                                                         \
-    [layer_] = { .seqs  = (const super_leader_sequence_t[]){ __VA_ARGS__ },          \
-                 .count = sizeof((const super_leader_sequence_t[]){ __VA_ARGS__ }) / \
-                          sizeof(super_leader_sequence_t) },
+// LEADER_NAMESPACE(NAME, first row, more rows…) — the table of a second leader
+// key. Keying that key with L_START(NAME) in CUSTOM_KEYS opens this table and
+// only this table. Zero rows cannot compile: an empty table would make the key
+// silently dead.
+#define LEADER_CAT_(a_, b_) a_##b_
+#define LEADER_CAT(a_, b_) LEADER_CAT_(a_, b_)
+#define LEADER_NAMESPACE(id_, first_, ...)                                             \
+    static const leader_node_t LEADER_CAT(leader_rows_, id_)[] = { first_, __VA_ARGS__ }; \
+    _Static_assert(sizeof(LEADER_CAT(leader_rows_, id_)) > 0,                         \
+                   "LEADER_NAMESPACE(" #id_ "): an empty table would make the key dead"); \
+    void LEADER_CAT(leader_start_, id_)(uint16_t keycode, keyrecord_t* record) {      \
+        (void)keycode; (void)record;                                                  \
+        leader_trigger(LEADER_CAT(leader_rows_, id_),                                 \
+                       sizeof(LEADER_CAT(leader_rows_, id_)) / sizeof(leader_node_t)); \
+    }
+#define L_START(id_) LEADER_CAT(leader_start_, id_)
 
-typedef struct {
-    const super_leader_sequence_t* seqs;  // NULL = no block for this layer
-    uint8_t count;                        // number of entries in seqs
-} leader_layer_block_t;
+typedef struct leader_node {
+    const uint16_t*           keys;       // key path, relative to this node's table
+    super_leader_output_t     output;
+    const struct leader_node* kids;       // a parent's children, or a layer block's entries
+    uint8_t                   kid_count;
+    uint8_t                   layer;      // LEADER_LAYER_ANY, or (app layer + 1) for an L_LAYER block
+} leader_node_t;
 
-// Defined in keymap.c (LEADER SEQUENCES section) via the wrappers below.
-extern const super_leader_sequence_t leader_seqs_global[];
-extern const uint8_t leader_seqs_global_count;
-extern const leader_layer_block_t leader_layer_blocks[];
+// Defined in keymap.c (LEADER SEQUENCES section) via the wrappers above.
+extern const leader_node_t leader_seqs_global[];
+extern const uint8_t       leader_seqs_global_count;
+extern const leader_node_t leader_layer_rows[];
+extern const uint8_t       leader_layer_rows_count;
 
 #define LEADER_APP_MASK \
     (~(layer_state_t)((1u << _NUMPAD) | (1u << _FN) | (1u << _CMD) | (1u << _MOUSE)))
 
-// The block bound at sequence start.
-static const super_leader_sequence_t* bound_seqs;
-static uint8_t bound_seq_count;
+enum { LEADER_LAYER_ANY = 0 };
+
+// ---- Runtime state -----------------------------------------------------------
+static const leader_node_t* active_rows;    // trunk or namespace table the current sequence belongs to
+static uint8_t               active_count;
+static const leader_node_t* bound_rows;     // table the current sequence matches against
+static uint8_t               bound_count;
+static uint8_t               bound_layer;    // app layer when the sequence started
+static const leader_node_t* bound_extra;     // the trunk's LEADER_LAYERS rows; NULL for a namespace or a window
+static uint8_t               bound_extra_count;
+static const leader_node_t* pending_kids;   // children to bind when the engine next starts
+static uint8_t               pending_count;
+static bool     in_window;                  // the current sequence is a child window
+static bool     first_key_seen;             // a key has been typed in this window
+static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
+static uint16_t deadline;
+static keypos_t noted_pos;                  // where the last physical key went down
+
+// Set aside held and latched modifiers around an engine (re)start. The engine
+// resolves an empty sequence at once when any modifier is active, which would
+// kill both a leader started with a latched Shift and every child window that
+// follows one. Nothing is reported in between, so the host sees no change.
+static void leader_start_engine(void) {
+    const uint8_t mods = get_mods();
+#ifndef NO_ACTION_ONESHOT
+    const uint8_t oneshot = get_oneshot_mods();
+    clear_oneshot_mods();
+#endif  // NO_ACTION_ONESHOT
+    clear_mods();
+    super_leader_start();
+    set_mods(mods);
+#ifndef NO_ACTION_ONESHOT
+    set_oneshot_mods(oneshot);
+#endif  // NO_ACTION_ONESHOT
+}
+
+// A parent's L_KEY output: tapped rather than held, since a window opens next.
+// Both halves re-enter process_record_user, exactly like a leaf L_KEY does.
+static void leader_tap(uint16_t keycode) {
+    keyrecord_t rec;
+    memset(&rec, 0, sizeof rec);
+    rec.keycode       = keycode;
+    rec.event.key     = noted_pos;
+    rec.event.pressed = true;
+    rec.event.time    = timer_read();
+    process_record(&rec);
+    rec.event.pressed = false;
+    rec.event.time    = timer_read();
+    process_record(&rec);
+}
+
+// Runs as the engine's match callback for a parent: emit, then arm its children.
+static void leader_emit_node(void* user_data) {
+    const leader_node_t* node = user_data;
+    if (node->output.fn != NULL) {
+        node->output.fn(node->output.param.user_data);
+    } else {
+        leader_tap(node->output.param.keycode);
+    }
+    if (node->kid_count == 0 || super_leader_sequence_active()) return;  // a handler that started a sequence wins
+    pending_kids  = node->kids;
+    pending_count = node->kid_count;
+    leader_start_engine();
+}
+
+// ---- Engine hooks ------------------------------------------------------------
+
+// A leader key was tapped. The same key tapped again cancels, as it always has;
+// a different leader key cancels the running sequence and opens its own table.
+void leader_trigger(const leader_node_t* rows, uint8_t count) {
+    if (super_leader_sequence_active()) {
+        super_leader_cancel();
+        if (active_rows == rows) return;
+    }
+    active_rows  = rows;
+    active_count = count;
+    leader_start_engine();
+}
+
+// The main leader key's tap (TD_LEAD_FN, via tap_dance.c).
+void leader_toggle(void) { leader_trigger(leader_seqs_global, leader_seqs_global_count); }
+
+void leader_tree_set_window_ms(uint16_t ms) { window_ms = ms; }
 
 void super_leader_start_user(void) {
-    const leader_layer_block_t* block = &leader_layer_blocks[get_highest_layer(layer_state & LEADER_APP_MASK)];
-    bound_seqs      = block->seqs;
-    bound_seq_count = block->count;
-}
-
-// Module-idiomatic match: does the typed prefix `seq` (length num_seq) fully
-// match this entry, or is it a proper prefix of it (keep waiting)?
-static bool leader_entry_matches(const super_leader_sequence_t* entry, const uint16_t* seq, uint8_t num_seq, bool* partial) {
-    for (uint8_t i = 0; i < num_seq; ++i) {
-        if (pgm_read_word(&entry->keys[i]) != seq[i]) return false;  // divergent (or entry shorter)
+    if (pending_kids != NULL) {               // a child window
+        bound_rows      = pending_kids;
+        bound_count     = pending_count;
+        pending_kids    = NULL;
+        bound_extra     = NULL;
+        bound_extra_count = 0;
+        in_window       = true;
+        first_key_seen  = false;
+        deadline        = (window_ms != 0) ? (uint16_t)(timer_read() + window_ms) : 0;
+    } else {                                 // the trunk, or a namespace
+        const bool trunk = (active_rows == leader_seqs_global);
+        bound_rows      = active_rows;
+        bound_count     = active_count;
+        bound_extra     = trunk ? leader_layer_rows : NULL;
+        bound_extra_count = trunk ? leader_layer_rows_count : 0;
+        bound_layer     = get_highest_layer(layer_state & LEADER_APP_MASK);
+        in_window      = false;
+        first_key_seen = false;
     }
-    if (pgm_read_word(&entry->keys[num_seq]) == SUPER_LEADER_END) return true;  // full match
-    *partial = true;  // entry continues — a longer sequence may still complete
-    return false;
 }
 
-static void leader_match_table(const super_leader_sequence_t* table, uint8_t count, const uint16_t* seq, uint8_t num_seq, bool* partial) {
+// Classify one node against the typed prefix: diverged, a full match (the last
+// one wins, so later tables shadow earlier ones), or an entry that continues.
+static void leader_classify(const leader_node_t* node, const uint16_t* seq, uint8_t num_seq,
+                            const leader_node_t** hit, bool* longer) {
+    uint8_t i = 0;
+    while (i < num_seq && pgm_read_word(&node->keys[i]) == seq[i]) ++i;
+    if (i < num_seq) return;
+    if (pgm_read_word(&node->keys[num_seq]) == SUPER_LEADER_END) *hit = node;
+    else *longer = true;
+}
+
+// One pass over a table: the untagged rows, or the entries of every L_LAYER
+// block tagged for the given app layer.
+static void leader_scan(const leader_node_t* rows, uint8_t count, const uint16_t* seq, uint8_t num_seq,
+                        uint8_t layer, const leader_node_t** hit, bool* longer) {
     for (uint8_t i = 0; i < count; ++i) {
-        bool entry_partial = false;
-        if (leader_entry_matches(&table[i], seq, num_seq, &entry_partial)) {
-            super_leader_set_match(table[i].output);  // last full match wins
-        } else if (entry_partial) {
-            *partial = true;
+        const leader_node_t* row = &rows[i];
+        if (layer == LEADER_LAYER_ANY) {
+            if (row->layer == LEADER_LAYER_ANY) leader_classify(row, seq, num_seq, hit, longer);
+        } else if (row->layer == (uint8_t)(layer + 1)) {
+            for (uint8_t j = 0; j < row->kid_count; ++j) leader_classify(&row->kids[j], seq, num_seq, hit, longer);
         }
     }
 }
 
 void super_leader_add_user(const uint16_t* seq, uint8_t num_seq, bool* partial) {
-    leader_match_table(leader_seqs_global, leader_seqs_global_count, seq, num_seq, partial);  // first: global defaults
-    leader_match_table(bound_seqs, bound_seq_count, seq, num_seq, partial);                   // last: layer shadows global
+    if (in_window && num_seq > 0) first_key_seen = true;
+    const leader_node_t* hit    = NULL;
+    bool                 longer = false;
+    leader_scan(bound_rows, bound_count, seq, num_seq, LEADER_LAYER_ANY, &hit, &longer);   // rows first
+    leader_scan(bound_rows, bound_count, seq, num_seq, bound_layer, &hit, &longer);        // then their L_LAYER blocks
+    leader_scan(bound_extra, bound_extra_count, seq, num_seq, LEADER_LAYER_ANY, &hit, &longer);  // LEADER_LAYERS rows last:
+    leader_scan(bound_extra, bound_extra_count, seq, num_seq, bound_layer, &hit, &longer);       // they shadow everything above
+    if (hit == NULL) {
+        if (longer) *partial = true;
+        return;
+    }
+    // A parent goes to the engine as a callback so the children can be armed
+    // after its output. It reports no continuation, so it resolves on the press.
+    super_leader_set_match(hit->kid_count != 0 ? SUPER_LEADER_FUN(leader_emit_node, (void*)hit) : hit->output);
+    if (longer) *partial = true;
+}
+
+void super_leader_end_user(bool successful_match) {
+    (void)successful_match;  // a parent's window is armed by its own emit callback, after this
+    in_window      = false;
+    first_key_seen = false;
+    pending_kids   = NULL;
+    pending_count  = 0;
+}
+
+// ---- QMK hooks this machinery owns -------------------------------------------
+// keymap.c defines neither. If it ever needs to, rename these and call both.
+
+// Child-window timeout. The engine's own timer never fires here: the trunk has
+// no initial timeout, and a window has no keys yet.
+void housekeeping_task_user(void) {
+    if (in_window && !first_key_seen && deadline != 0 && super_leader_sequence_active() &&
+        timer_expired(timer_read(), deadline)) {
+        super_leader_cancel();
+    }
+}
+
+// Remember where the last physical key went down, so a parent's tapped L_KEY
+// re-enters with the position the engine gives a held leaf L_KEY.
+bool pre_process_record_user(uint16_t keycode, keyrecord_t* record) {
+    (void)keycode;
+    if (record->event.pressed) noted_pos = record->event.key;
+    return true;  // keep the rest of the pre-process chain
+}
+
+// ---- Which-key feed ------------------------------------------------------------
+// The entries the NEXT key can match right now, before any key of the current
+// sequence is typed. Returns how many were written to out (at most max).
+// Append the entries the next key can match in one table to out[] (at most max).
+static uint8_t leader_list(const leader_node_t* rows, uint8_t count, const leader_node_t** out, uint8_t max, uint8_t n) {
+    for (uint8_t i = 0; i < count && n < max; ++i) {
+        const leader_node_t* row = &rows[i];
+        if (row->layer == LEADER_LAYER_ANY) {
+            out[n++] = row;
+        } else if (row->layer == (uint8_t)(bound_layer + 1)) {
+            for (uint8_t j = 0; j < row->kid_count && n < max; ++j) out[n++] = &row->kids[j];
+        }
+    }
+    return n;
+}
+
+uint8_t leader_tree_next(const leader_node_t** out, uint8_t max) {
+    if (!super_leader_sequence_active() || first_key_seen) return 0;
+    return leader_list(bound_extra, bound_extra_count, out, max,
+                       leader_list(bound_rows, bound_count, out, max, 0));
 }

@@ -19,10 +19,10 @@ void fn_layer_reset(tap_dance_state_t *state, void *user_data) {
     layer_off(_FN);
 }
 
-// Tap TD_LEAD_FN: toggle a Super Leader sequence (replaces the old built-in
-// leader toggle — super_leader is now the primary leader surface).
+// Tap TD_LEAD_FN: toggle the main Super Leader table (replaces the old built-in
+// leader toggle). The same tap again cancels. Machinery: leader_layers.c.
 void super_leader_toggle(void) {
-    super_leader_sequence_active() ? super_leader_cancel() : super_leader_start();
+    leader_toggle();
 }
 
 void leader_fn_each(tap_dance_state_t *state, void *user_data) {
