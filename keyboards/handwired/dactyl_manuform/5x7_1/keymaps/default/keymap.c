@@ -214,7 +214,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______,  _______,  _______,  _______,  _______,  _______,  KC_P,
         _______,  _______,  _______,  _______,  _______,  _______,  KC_N,
         _______,  _______,  _______,  _______,
-                                                          _______,  VLC_START_STOP,
+                                                          _______,  LCTL_T(KC_SPACE),
                                                           _______,  _______,
                                                           _______,  _______,
                                                           _______,
@@ -364,7 +364,6 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
 DEFINE_ENCODER_PAIRS({ });
 #endif
 
-
 // ============================================================================
 // TAP/HOLD POLICY — the only place tap/hold behaviour is declared.
 // (Machinery: custom_mod_map.c, per_key_settings.c — never edited.)
@@ -490,7 +489,6 @@ DEFINE_ENCODER_PAIRS({ });
 
 LEADER_GLOBAL(
     L_FN((KC_SPC), clear_all_options),
-
     // Usernames, passwords, paths
     L_STR((KC_U), USERNAME1),
     L_STR((KC_I), USERNAME2),
@@ -517,7 +515,6 @@ LEADER_LAYERS(
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         L_STR((KC_BSLS, KC_C), "\e " "belC | g \"\"" SS_TAP(X_LEFT)),
         L_STR((KC_D, KC_F), "~/projects/staffily-feature/"),
-
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )
