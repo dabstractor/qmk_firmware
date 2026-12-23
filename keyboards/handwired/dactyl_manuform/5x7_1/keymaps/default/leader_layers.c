@@ -112,14 +112,6 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_BOL SS_LCTL("a")
 #define L_EOL SS_LCTL("e")
 
-// LEADER_INSERT_KEY(str): the one key that puts the host's line editor back
-// in insert mode. Sent once, right before the first text a sequence types
-// (children inherit it: their parent's text already did), so a sequence
-// fired from normal or visual mode lands as text instead of vi commands.
-// One line in keymap.c; leave it out and the build fails to link.
-#define LEADER_INSERT_KEY(str_) const char* const leader_insert_key = (str_)
-extern const char* const leader_insert_key;
-
 // zk-kb number codegen: single digit 0 = !-10, 1-9 = !-N (:N variant for 1);
 // two digits 0X = !-10:X, NX = !-N:X. L_ZK_ALL expands to all 110 entries,
 // comma-separated, no trailing comma — treat it like any other entry.
@@ -149,11 +141,8 @@ extern const char* const leader_insert_key;
 #define L_ROW_(keys_, out_)          { .keys = L_KEYS(keys_), .output = (out_) }
 #define L_ROW_K_(keys_, out_, kids_) { .keys = L_KEYS(keys_), .output = (out_), .kids = L_KIDS_ kids_, .kid_count = L_KIDS_N_ kids_ }
 #define L_STR(...) L_ENTRY_(L_STR, __VA_ARGS__)
-// Every L_STR sends through leader_send_string — leaf or parent — so the
-// host's insert key goes ahead of the first text a sequence types.
-#define LEADER_STR(str_) (super_leader_output_t){ .fn = leader_send_string, .param = { .user_data = (void*)PSTR(str_) } }
-#define L_STR_2_(keys_, str_) L_ROW_(keys_, LEADER_STR(str_))
-#define L_STR_3_(keys_, str_, kids_) L_ROW_K_(keys_, LEADER_STR(str_), kids_)
+#define L_STR_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_STR(str_))
+#define L_STR_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_STR(str_), kids_)
 #define L_KEY(...) L_ENTRY_(L_KEY, __VA_ARGS__)
 #define L_KEY_2_(keys_, kc_) L_ROW_(keys_, SUPER_LEADER_KEY(kc_))
 #define L_KEY_3_(keys_, kc_, kids_) L_ROW_K_(keys_, SUPER_LEADER_KEY(kc_), kids_)
@@ -235,7 +224,6 @@ static const leader_node_t* pending_kids;   // children to bind when the engine 
 static uint8_t               pending_count;
 static bool     in_window;                  // the current sequence is a child window
 static bool     first_key_seen;             // a key has been typed in this window
-static bool     insert_armed;               // the next string typed in this sequence is its first
 static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
 static uint16_t deadline;
 static keypos_t noted_pos;                  // where the last physical key went down
@@ -271,30 +259,6 @@ static void leader_tap(uint16_t keycode) {
     rec.event.pressed = false;
     rec.event.time    = timer_read();
     process_record(&rec);
-}
-
-// The first text a sequence types: the host's insert key goes first. Sent
-// with no modifier held (a held Shift would make it another key); nothing is
-// reported in between, so the host sees no change.
-static void leader_insert_mode(void) {
-    if (!insert_armed) return;
-    insert_armed = false;
-    const uint8_t mods = get_mods();
-#ifndef NO_ACTION_ONESHOT
-    const uint8_t oneshot = get_oneshot_mods();
-    clear_oneshot_mods();
-#endif  // NO_ACTION_ONESHOT
-    clear_mods();
-    send_string_P(leader_insert_key);
-    set_mods(mods);
-#ifndef NO_ACTION_ONESHOT
-    set_oneshot_mods(oneshot);
-#endif  // NO_ACTION_ONESHOT
-}
-
-static void leader_send_string(void* user_data) {
-    leader_insert_mode();
-    super_leader_send_string(user_data);
 }
 
 // Runs as the engine's match callback for a parent: emit, then arm its children.
@@ -348,7 +312,6 @@ void super_leader_start_user(void) {
         bound_extra_count = trunk ? leader_layer_rows_count : 0;
         in_window      = false;
         first_key_seen = false;
-        insert_armed   = true;
     }
 }
 

@@ -109,7 +109,6 @@ LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -
 awk '/^#define L_[A-Z_]*\(/ { print }' ../keymap.c > "$TMP/leader_tables.inc"
 awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
 awk '/^LEADER_LAYERS\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
-awk '/^LEADER_INSERT_KEY\(/ { print }' ../keymap.c >> "$TMP/leader_tables.inc"
 grep -q 'KC_C), "~/.config' "$TMP/leader_tables.inc" || { echo "could not extract the leader tables from keymap.c"; exit 1; }
 cc "${LEADER_CFLAGS[@]}" -Wno-unused-parameter -c "$LEADER_ENGINE/super_leader.c" -o "$TMP/super_leader.o"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"

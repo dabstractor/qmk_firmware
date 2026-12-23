@@ -61,7 +61,6 @@ static inline uint16_t get_tap_keycode(uint16_t keycode) { return keycode; }
 #define X_TAB "\x2b"
 #define X_LEFT "\x50"
 #define X_RIGHT "\x4f"
-#define X_F21 "\x70"
 #define SS_TAP(keycode) "\1\1" keycode
 #define X_LCTL "\xe0"
 #define SS_DOWN(keycode) "\1\2" keycode
@@ -105,3 +104,6 @@ void send_string_P(const char* str);
 // The engine logs unconditionally inside process_output_event().
 #define dprintf(...) do { } while (0)
 const char* get_keycode_string(uint16_t keycode);
+// keymap.c: L_KEY((KC_F14, KC_F14, KC_F14), TG(_GAMING))
+#define KC_F14 0x69
+#define TG(layer) (0x5260 | ((layer) & 0x1F))

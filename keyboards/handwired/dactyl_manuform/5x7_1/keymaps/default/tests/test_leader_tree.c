@@ -303,31 +303,26 @@ void clear_all_options(uint16_t keycode, keyrecord_t* record) { (void)keycode; (
 #include "leader_tables.inc"
 
 int main(void) {
-// How keymap.c's LEADER_INSERT_KEY records under the fake send_string macros:
-// "" (off) -> nothing; SS_TAP(X_F21) -> "{T70}"; SS_LCTL("o") -> "o". One place,
-// so changing the key is one line here too.
-#define LEADER_INSERT_OUT ""
-
     // Parent, then a child inside the window: appended, no wait at the parent.
     reset_all();
     leader_toggle();
     CHECK(super_leader_sequence_active());
     CHECK(!press(KC_C));  // consumed; typed at once and the window is armed before the key event returns
     CHECK(super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
     CHECK(!press(KC_T));
     CHECK(!super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/tmux") == 0);
+    CHECK(strcmp(out, "~/.config/tmux") == 0);
 
     // Grandchildren.
     reset_all();
     leader_toggle();
     press(KC_C);
     press(KC_N);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/nvim") == 0);
+    CHECK(strcmp(out, "~/.config/nvim") == 0);
     CHECK(super_leader_sequence_active());
     press(KC_I);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/nvim/init.lua") == 0);
+    CHECK(strcmp(out, "~/.config/nvim/init.lua") == 0);
     CHECK(!super_leader_sequence_active());
 
     // Window timeout: 2 s to the millisecond, then the parent's output stands.
@@ -338,10 +333,10 @@ int main(void) {
     CHECK(super_leader_sequence_active());
     tick(2);
     CHECK(!super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
     // A child key after the window died is an ordinary key.
     CHECK(press(KC_T));
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
 
     // An unknown key closes the window and is typed normally.
     reset_all();
@@ -349,7 +344,7 @@ int main(void) {
     press(KC_C);
     CHECK(press(KC_Z));
     CHECK(!super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
 
     // The LEADER key is an ordinary sequence key: unbound here, it just closes.
     reset_all();
@@ -357,7 +352,7 @@ int main(void) {
     press(KC_C);
     CHECK(press(LEADER));
     CHECK(!super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
 
     // … and bound as a child, it fires.
     reset_all();
@@ -365,14 +360,14 @@ int main(void) {
     press(KC_P);
     CHECK(super_leader_sequence_active());
     CHECK(!press(LEADER));
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/projects/rooted") == 0);
+    CHECK(strcmp(out, "~/projects/rooted") == 0);
 
     // A child that does not merely append.
     reset_all();
     leader_toggle();
     press(KC_C);
     press(KC_R);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/{T2A}{T2A}{T2A}{T2A}{T2A}{T2A}{T2A}projects/") == 0);
+    CHECK(strcmp(out, "~/.config/{T2A}{T2A}{T2A}{T2A}{T2A}{T2A}{T2A}projects/") == 0);
 
     // A leaf L_KEY is held until the physical key is released (unchanged).
     reset_all();
@@ -392,7 +387,7 @@ int main(void) {
     CHECK(ev_n == 2 && strcmp(ev[0], "P50") == 0 && strcmp(ev[1], "R50") == 0);
     CHECK(super_leader_sequence_active());
     press(KC_U);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/up") == 0);
+    CHECK(strcmp(out, "~/.config/up") == 0);
     CHECK(!super_leader_sequence_active());
 
     // A parent handler that starts a leader wins: no child window.
@@ -402,7 +397,7 @@ int main(void) {
     CHECK(!press(KC_F));
     CHECK(super_leader_sequence_active());
     CHECK(press(KC_T));  // the trunk is what is bound; T is not a trunk key
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);  // and the handler's child never fired
+    CHECK(strcmp(out, "~/.config/") == 0);  // and the handler's child never fired
 
     // A latched one-shot Shift before <leader> c h.
     reset_all();
@@ -412,7 +407,7 @@ int main(void) {
     press(KC_C);
     CHECK(super_leader_sequence_active());
     press(KC_H);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/hypr") == 0);
+    CHECK(strcmp(out, "~/.config/hypr") == 0);
     CHECK(get_oneshot_mods() == 0x02);
 
     // A multi-key child with a longer sibling keeps stock longest-match.
@@ -422,34 +417,34 @@ int main(void) {
     press(KC_T);
     CHECK(super_leader_sequence_active());
     tick(360);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/projects/t") == 0);
+    CHECK(strcmp(out, "~/projects/t") == 0);
     reset_all();
     leader_toggle();
     press(KC_P);
     press(KC_T);
     tick(100);
     press(KC_M);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/projects/tm") == 0);
+    CHECK(strcmp(out, "~/projects/tm") == 0);
 
     // A layer entry shadows the global one on the same path, children included.
     reset_all();
     layer_state = (1u << _QWERTY) | (1u << _TERMINAL);
     leader_toggle();
     press(KC_G);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "g-term") == 0);
+    CHECK(strcmp(out, "g-term") == 0);
     CHECK(super_leader_sequence_active());
     press(KC_U);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "g-termu") == 0);
+    CHECK(strcmp(out, "g-termu") == 0);
     reset_all();
     leader_toggle();
     press(KC_G);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "g-global") == 0);
+    CHECK(strcmp(out, "g-global") == 0);
     CHECK(!super_leader_sequence_active());
     reset_all();
     layer_state = 1u << _BROWSER;
     leader_toggle();
     press(KC_Y);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "browser-y") == 0);
+    CHECK(strcmp(out, "browser-y") == 0);
 
     // Live layers: every layer on at the moment of the key is consulted, the
     // highest wins on a shared key, and nothing is snapshotted at leader press.
@@ -457,17 +452,17 @@ int main(void) {
     layer_state = (1u << _QWERTY) | (1u << _TERMINAL) | (1u << _NUMPAD);
     leader_toggle();
     press(KC_Z);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "z-term") == 0);          // _TERMINAL still live under _NUMPAD
+    CHECK(strcmp(out, "z-term") == 0);          // _TERMINAL still live under _NUMPAD
     reset_all();
     layer_state = (1u << _QWERTY) | (1u << _TERMINAL) | (1u << _NUMPAD);
     leader_toggle();
     press(KC_G);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "g-numpad") == 0);        // 27 beats 3 on the same key
+    CHECK(strcmp(out, "g-numpad") == 0);        // 27 beats 3 on the same key
     reset_all();
     leader_toggle();                            // leader first, numpad held after
     layer_state |= 1u << _NUMPAD;
     press(KC_P1);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "np-1") == 0);
+    CHECK(strcmp(out, "np-1") == 0);
     reset_all();
     layer_state = 1u << _NUMPAD;                // held at the leader, released before the key
     leader_toggle();
@@ -478,25 +473,25 @@ int main(void) {
     default_layer_state = 1u << _TERMINAL;
     leader_toggle();
     press(KC_Z);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "z-term") == 0);
+    CHECK(strcmp(out, "z-term") == 0);
 
     // L_APP: blocks keyed on the host's focused window, no layer involved.
     reset_all();
     host_ctx = "kitty" GS_DELIMITER "terminal"; // class pattern: the title is not consulted
     leader_toggle();
     press(KC_T);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "app-t") == 0);
+    CHECK(strcmp(out, "app-t") == 0);
     reset_all();
     host_ctx = "kitty" GS_DELIMITER "attach session";
     leader_toggle();
     press(KC_T);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "win-t") == 0);           // a window block shadows the class block
+    CHECK(strcmp(out, "win-t") == 0);           // a window block shadows the class block
     reset_all();
     host_ctx = "kitty" GS_DELIMITER "attach session";
     layer_state = 1u << _TERMINAL;              // ...and beats the layer block
     leader_toggle();
     press(KC_G);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "win-g") == 0);
+    CHECK(strcmp(out, "win-g") == 0);
     reset_all();
     host_ctx = "firefox" GS_DELIMITER "attach session";
     leader_toggle();
@@ -506,7 +501,7 @@ int main(void) {
     layer_state = 1u << _TERMINAL;
     leader_toggle();
     press(KC_G);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "g-term") == 0);
+    CHECK(strcmp(out, "g-term") == 0);
 
     // Namespaces: their own table, never the trunk's rows, L_LAYER allowed inside.
     reset_all();
@@ -516,16 +511,16 @@ int main(void) {
     CHECK(strcmp(out, "") == 0);  // the trunk's J never fires from another leader key
     leader_start_T_LEADER_A(T_LEADER_A, NULL);
     press(KC_C);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "A-c") == 0);
+    CHECK(strcmp(out, "A-c") == 0);
     reset_all();
     leader_start_T_LEADER_B(T_LEADER_B, NULL);
     press(KC_Z);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "B-z") == 0);
+    CHECK(strcmp(out, "B-z") == 0);
     reset_all();
     layer_state = 1u << _TERMINAL;
     leader_start_T_LEADER_B(T_LEADER_B, NULL);
     press(KC_Y);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "B-y-terminal") == 0);
+    CHECK(strcmp(out, "B-y-terminal") == 0);
 
     // Toggle rule: the same leader key cancels; a different one takes over.
     reset_all();
@@ -537,18 +532,18 @@ int main(void) {
     press(KC_C);
     leader_toggle();
     CHECK(!super_leader_sequence_active());
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/") == 0);
+    CHECK(strcmp(out, "~/.config/") == 0);
     reset_all();
     leader_start_T_LEADER_A(T_LEADER_A, NULL);
     leader_toggle();
     press(KC_J);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "TRUNK-SECRET") == 0);
+    CHECK(strcmp(out, "TRUNK-SECRET") == 0);
     reset_all();
     leader_toggle();
     press(KC_C);
     leader_start_T_LEADER_A(T_LEADER_A, NULL);
     press(KC_C);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/" LEADER_INSERT_OUT "A-c") == 0);  // the second leader key starts a new sequence: the insert key goes again
+    CHECK(strcmp(out, "~/.config/" "A-c") == 0);
 
     // Indefinite window: like the trunk before its first key.
     reset_all();
@@ -558,7 +553,7 @@ int main(void) {
     tick(60000);
     CHECK(super_leader_sequence_active());
     press(KC_T);
-    CHECK(strcmp(out, LEADER_INSERT_OUT "~/.config/tmux") == 0);
+    CHECK(strcmp(out, "~/.config/tmux") == 0);
 
     // Which-key feed: what the next key can match.
     reset_all();

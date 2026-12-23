@@ -29,3 +29,13 @@ it's touched, not by how cleverly it works today:
 - **Favor the user over the machinery.** When convenience and internal
   elegance conflict, the user-facing surface wins; machinery may be as
   intricate as it needs to be to keep the surface plain.
+
+## Leader sequences and host applications — read before changing either
+- `LEADER_HOST_KEY_INCIDENT.md` (this directory) is the handoff log from the 2026-12-23
+  session in which a key sent ahead of every leader string broke every text-typing sequence
+  in nvim, the browser and pi. It records what was tried, what failed and why, what is
+  verified, the files and their state, and the procedure to follow before sending any new key
+  to the host. Read it before editing the LEADER SEQUENCES section of `keymap.c`,
+  `leader_layers.c`, or anything that sends keys to the host.
+- The insert key has been removed. Text fired from zsh's normal mode is handled in zsh, by
+  `~/.config/zsh/macro-burst.zsh`, which recognises it by speed. The keyboard sends nothing extra.

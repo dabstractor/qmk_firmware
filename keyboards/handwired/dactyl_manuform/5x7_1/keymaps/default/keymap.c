@@ -463,18 +463,10 @@ DEFINE_ENCODER_PAIRS({ });
 //   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
 //   L_BOL / L_EOL             line start / line end (Ctrl-A / Ctrl-E) inside a string
 //   L_NVIM()                  child row: N opens the parent's path in nvim, then Enter
-//   LEADER_INSERT_KEY(str)    the host's "insert mode" key; sent before a sequence's first text
 // ============================================================================
 
 // The "open it in nvim" child — always N, under whatever path the parent typed.
 #define L_NVIM() L_STR((KC_N), L_BOL "nvim " L_EOL "\n")
-
-// The host's "insert mode, please" key. Sent once right before the first text
-// a sequence types, so a sequence fired from normal or visual mode lands as
-// text. zsh-vi-mode binds Ctrl-O that way (keybindings.zsh): nothing to type
-// in insert mode, and a plain control byte, so no ESC for its readkey engine
-// to hold open.
-LEADER_INSERT_KEY(SS_LCTL("o"));
 
 LEADER_GLOBAL(
     L_FN((KC_SPC), clear_all_options),
