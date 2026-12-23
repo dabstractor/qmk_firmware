@@ -21,6 +21,49 @@ super_leader_sequence_t* super_leader_sequence_get(uint16_t index) { (void)index
 static uint16_t      now;
 static uint8_t       rmods, omods;
 layer_state_t layer_state = 1u << _QWERTY;
+layer_state_t default_layer_state = 1u << _QWERTY;
+#include <ctype.h>
+// Host stand-ins for the two qmk_notifier functions leader_layers.c calls. The
+// real matcher has its own module tests; this is just enough glob (^, $, *, and
+// the GS class/title split) to prove the right tier is consulted.
+static const char* host_ctx = "";
+const char*       notifier_current_context(void) { return host_ctx; }
+static bool glob_tail(const char* p, const char* s, bool anchor_end) {
+    if (*p == '\0') return !anchor_end || *s == '\0';
+    if (*p == '*') { for (;; ++s) { if (glob_tail(p + 1, s, anchor_end)) return true; if (!*s) return false; } }
+    if (!*s || tolower((unsigned char)*p) != tolower((unsigned char)*s)) return false;
+    return glob_tail(p + 1, s + 1, anchor_end);
+}
+static bool glob1(const char* p, const char* s) {
+    const bool anchor_start = (*p == '^');
+    p += anchor_start;
+    const bool anchor_end = (*p && p[strlen(p) - 1] == '$');
+    const size_t n = strlen(p) - anchor_end;
+    char pat[64];
+    if (n >= sizeof pat) return false;
+    memcpy(pat, p, n);
+    pat[n] = '\0';
+    for (;; ++s) {
+        if (glob_tail(pat, s, anchor_end)) return true;
+        if (anchor_start || !*s) return false;
+    }
+}
+bool match_pattern(const char* pattern, const char* message, bool case_sensitive) {
+    (void)case_sensitive;
+    const char* const pd = strstr(pattern, GS_DELIMITER);
+    const char* const md = strstr(message, GS_DELIMITER);
+    char cls[64] = "";
+    if (md != NULL) { const size_t n = (size_t)(md - message); if (n >= sizeof cls) return false; memcpy(cls, message, n); cls[n] = '\0'; }
+    if (pd == NULL) return (md != NULL) ? glob1(pattern, cls) : glob1(pattern, message);
+    if (md == NULL) return false;   // a window pattern needs a title
+    const size_t n = (size_t)(pd - pattern);
+    char pc[64], pt[64];
+    if (n >= sizeof pc || strlen(pd + 1) >= sizeof pt) return false;
+    memcpy(pc, pattern, n);
+    pc[n] = '\0';
+    strcpy(pt, pd + 1);
+    return glob1(pc, cls) && glob1(pt, md + 1);
+}
 static char          out[4096];
 static char          ev[128][8];
 static int           ev_n;
@@ -114,6 +157,8 @@ static void reset_all(void) {
     now = 0;
     rmods = omods = 0;
     layer_state = 1u << _QWERTY;
+    default_layer_state = 1u << _QWERTY;
+    host_ctx = "";
     out[0] = 0;
     ev_n = 0;
     leader_tree_set_window_ms(2000);
@@ -148,8 +193,11 @@ LEADER_GLOBAL(
 )
 // L_LAYER blocks bring their own trailing comma, exactly as in keymap.c.
 LEADER_LAYERS(
-    L_LAYER(_TERMINAL, L_STR((KC_G), "g-term", (L_STR((KC_U), "u"))))
+    L_LAYER(_TERMINAL, L_STR((KC_G), "g-term", (L_STR((KC_U), "u"))), L_STR((KC_Z), "z-term"))
     L_LAYER(_BROWSER, L_STR((KC_Y), "browser-y"))
+    L_LAYER(_NUMPAD, L_STR((KC_P1), "np-1"), L_STR((KC_G), "g-numpad"))
+    L_APP("tty$", L_STR((KC_T), "app-t"))
+    L_APP(WT("tty$", "^attach*"), L_STR((KC_T), "win-t"), L_STR((KC_G), "win-g"))
 )
 LEADER_NAMESPACE(T_LEADER_A,
     L_STR((KC_C), "A-c"),
@@ -188,6 +236,7 @@ static uint8_t gather(const leader_node_t* rows, uint8_t count, uint8_t layer,
                       const leader_node_t** e, uint16_t max, uint8_t n) {
     for (uint8_t i = 0; i < count; ++i) {
         const leader_node_t* row = &rows[i];
+        if (row->app != NULL) continue;   // L_APP: a table of its own, audited below
         if (row->layer == LEADER_LAYER_ANY) {
             if (n < max) e[n++] = row;
         } else if (row->layer == (uint8_t)(layer + 1)) {
@@ -231,6 +280,7 @@ static int audit_table(const leader_node_t* rows, uint8_t count, uint8_t layer, 
 #define USERNAME1 "u1"
 #define USERNAME2 "u2"
 #define USERNAME3 "u3"
+#define BROWSER_URL_BAR_STR ""   // macros.c send-string: the real tables are audited for shape, not output
 #undef L_PW
 #define L_PW(...) "pw"
 // The real tables name these handlers; they live in custom_keycodes.c, which this
@@ -396,6 +446,63 @@ int main(void) {
     press(KC_Y);
     CHECK(strcmp(out, "browser-y") == 0);
 
+    // Live layers: every layer on at the moment of the key is consulted, the
+    // highest wins on a shared key, and nothing is snapshotted at leader press.
+    reset_all();
+    layer_state = (1u << _QWERTY) | (1u << _TERMINAL) | (1u << _NUMPAD);
+    leader_toggle();
+    press(KC_Z);
+    CHECK(strcmp(out, "z-term") == 0);          // _TERMINAL still live under _NUMPAD
+    reset_all();
+    layer_state = (1u << _QWERTY) | (1u << _TERMINAL) | (1u << _NUMPAD);
+    leader_toggle();
+    press(KC_G);
+    CHECK(strcmp(out, "g-numpad") == 0);        // 27 beats 3 on the same key
+    reset_all();
+    leader_toggle();                            // leader first, numpad held after
+    layer_state |= 1u << _NUMPAD;
+    press(KC_P1);
+    CHECK(strcmp(out, "np-1") == 0);
+    reset_all();
+    layer_state = 1u << _NUMPAD;                // held at the leader, released before the key
+    leader_toggle();
+    layer_state = 1u << _QWERTY;
+    CHECK(press(KC_P1));                        // typed through: no numpad entry applies now
+    reset_all();
+    layer_state = 0;                            // the default layer counts too
+    default_layer_state = 1u << _TERMINAL;
+    leader_toggle();
+    press(KC_Z);
+    CHECK(strcmp(out, "z-term") == 0);
+
+    // L_APP: blocks keyed on the host's focused window, no layer involved.
+    reset_all();
+    host_ctx = "kitty" GS_DELIMITER "terminal"; // class pattern: the title is not consulted
+    leader_toggle();
+    press(KC_T);
+    CHECK(strcmp(out, "app-t") == 0);
+    reset_all();
+    host_ctx = "kitty" GS_DELIMITER "attach session";
+    leader_toggle();
+    press(KC_T);
+    CHECK(strcmp(out, "win-t") == 0);           // a window block shadows the class block
+    reset_all();
+    host_ctx = "kitty" GS_DELIMITER "attach session";
+    layer_state = 1u << _TERMINAL;              // ...and beats the layer block
+    leader_toggle();
+    press(KC_G);
+    CHECK(strcmp(out, "win-g") == 0);
+    reset_all();
+    host_ctx = "firefox" GS_DELIMITER "attach session";
+    leader_toggle();
+    CHECK(press(KC_T));                         // the class must match too: nothing applies
+    reset_all();
+    host_ctx = "";                              // no host context yet
+    layer_state = 1u << _TERMINAL;
+    leader_toggle();
+    press(KC_G);
+    CHECK(strcmp(out, "g-term") == 0);
+
     // Namespaces: their own table, never the trunk's rows, L_LAYER allowed inside.
     reset_all();
     leader_start_T_LEADER_A(T_LEADER_A, NULL);
@@ -479,6 +586,10 @@ int main(void) {
         for (uint8_t i = 0; i < k; ++i) {
             if (e[i]->kid_count != 0) errors += audit_table(e[i]->kids, e[i]->kid_count, layer, "keymap child", &warns);
         }
+    }
+    for (uint8_t i = 0; i < real_layer_rows_count; ++i) {   // every L_APP block is a table of its own
+        if (real_layer_rows[i].app != NULL)
+            errors += audit_table(real_layer_rows[i].kids, real_layer_rows[i].kid_count, LEADER_LAYER_ANY, "keymap L_APP", &warns);
     }
     CHECK(errors == 0);
     printf("  keymap leader tables: up to %u effective entries per layer, %d errors, %d leaf-prefix warnings\n",

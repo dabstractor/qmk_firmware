@@ -102,7 +102,7 @@ expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md
 # tests/fake/leader is a stand-in QMK header. The engine compiles as its own
 # object, so its weak hooks and the keymap's real ones meet exactly as in firmware.
 LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
-LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
+LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
 # The real leader tables, cut VERBATIM from ../keymap.c for the table audit.
 awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c > "$TMP/leader_tables.inc"
 awk '/^LEADER_LAYERS\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
@@ -117,3 +117,7 @@ echo "ok: an empty LEADER_NAMESPACE fails the build"
 # L_BSPC(n) / L_REP(n, x): n is 1..16. Anything else must not compile.
 printf '%s\n' '#include "../leader_layers.c"' 'const char* too_many = L_BSPC(17);' | cc "${LEADER_CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: L_BSPC(17) compiled"; exit 1; }
 echo "ok: L_BSPC(17) fails the build"
+# An L_APP with no entries must not compile: an empty block would be silently dead.
+printf '%s\n' '#include "../leader_layers.c"' 'LEADER_LAYERS(L_APP("tty$"))' | cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: an empty L_APP compiled"; exit 1; }
+grep -q -E 'requires [0-9]+ arguments' "$TMP/err.txt" || { cat "$TMP/err.txt"; exit 1; }
+echo "ok: an empty L_APP fails the build"
