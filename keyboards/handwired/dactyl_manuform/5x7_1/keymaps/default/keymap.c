@@ -534,10 +534,23 @@ LEADER_LAYERS(
     L_LAYER(_TERMINAL,
         // L_STR((KC_BSLS, KC_C), "\e belC | g \"\"" SS_TAP(X_LEFT)),
         L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
+            L_STR((KC_A), "alacritty/"),
+            L_STR((KC_C), "claude-code-lite/", (
+                L_STR((KC_S), "settings.json", (
+                    L_STR((KC_E), L_BSPC(11) "ssions/"),
+                    L_NVIM()
+                )),
+                L_STR((KC_H), "history.jsonl", (L_NVIM()))
+            )),
             L_STR((KC_H), "hypr/"),
             L_STR((KC_I), "imv/imv_config", (L_NVIM())),
             L_STR((KC_L), "lazygit/", (
                 L_STR((KC_D), L_BSPC(5) "docker/")
+            )),
+            L_STR((KC_N), "nvim/", (
+                L_STR((KC_L), "lua/", (
+                    L_STR((KC_I), "init.lua")
+                )),
             )),
             L_STR((KC_Q), "quickshell/", (
                 L_STR((KC_I), "ii")
@@ -555,13 +568,6 @@ LEADER_LAYERS(
                 )),
                 L_NVIM()
             )),
-            L_STR((KC_N), "nvim/", (
-                L_STR((KC_L), "lua/", (
-                    L_STR((KC_I), "init.lua")
-                )),
-            )),
-            L_STR((KC_A), "alacritty/"),
-            L_STR((KC_M), "mpv/"),
             L_STR((KC_Y), "yadm/"),
             L_STR((KC_Z), "zsh/", (
                 L_STR((KC_DOT), ".zshrc"),
@@ -579,6 +585,33 @@ LEADER_LAYERS(
                 L_STR((KC_P), "plugins.zsh"),
                 L_STR((KC_S), "sudo.zsh"),
                 L_STR((KC_V), "vars.zsh")
+            )),
+        )),
+        L_STR((KC_DOT), ".", (
+            L_STR((KC_E), "env", (
+                L_STR((KC_R), "rc")
+            )),
+            L_STR((KC_R), "envrc"),
+            L_STR((KC_G), "gitignore", (
+                L_STR((KC_C), L_BSPC(10) "~/.gitconfig"),
+                L_STR((KC_GRV), L_BSPC(10) "~/.gitignore")
+            )),
+            L_STR((KC_P), "pi/", (
+                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/", (
+                    L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
+                        L_STR((KC_T), L_BSPC(7) "ttings.json", (
+                            L_NVIM()
+                        )),
+                    )),
+                    L_NVIM()
+                )),
+                L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
+                L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
+                    L_STR((KC_T), L_BSPC(7) "ttings.json", (
+                        L_NVIM()
+                    )),
+                    L_NVIM()
+                )),
             )),
         )),
         L_STR((KC_G), "git ", (
@@ -605,42 +638,6 @@ LEADER_LAYERS(
                 L_STR((KC_G), "'.githooks'")
             ))
         )),
-        L_STR((KC_H), "hyprctl ", (
-            L_STR((KC_C), "clients\n"),
-            L_STR((KC_R), "reload\n")
-        )),
-        L_STR((KC_N), "nvim "),
-        L_STR((KC_M), "make ", (  // m also opens the password chord, so "make " types after the leader timeout (350 ms)
-            L_STR((KC_C), "check"),
-            L_STR((KC_U), "up"),
-            L_STR((KC_D), "down"),
-            L_STR((KC_T), "test"),
-            L_STR((KC_S), "seed"),
-            L_STR((KC_F), "format"),
-            L_STR((KC_L), "lint")
-        )),
-        L_STR((KC_DOT), ".", (
-            L_STR((KC_E), "env", (
-                L_STR((KC_R), "rc")
-            )),
-            L_STR((KC_R), "envrc"),
-            L_STR((KC_G), "gitignore", (
-                L_STR((KC_C), L_BSPC(10) "~/.gitconfig"),
-                L_STR((KC_GRV), L_BSPC(10) "~/.gitignore")
-            )),
-            L_STR((KC_P), "pi/", (
-                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/", (
-                    L_NVIM()
-                )),
-                L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
-                L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
-                    L_STR((KC_T), L_BSPC(7) "ttings.json", (
-                        L_NVIM()
-                    )),
-                    L_NVIM()
-                )),
-            )),
-        )),
         L_STR((KC_GRV), "~/", (
             L_STR((KC_DOT), ".", (
                 L_STR((KC_G), "git\t", (
@@ -663,6 +660,10 @@ LEADER_LAYERS(
             L_STR((KC_G), "Games/"),
             L_STR((KC_S), "src/")
         )),
+        L_STR((KC_H), "hyprctl ", (
+            L_STR((KC_C), "clients\n"),
+            L_STR((KC_R), "reload\n")
+        )),
         L_STR((KC_L), "~/.local/", (
             L_STR((KC_H), "share/"),
             L_STR((KC_T), "state/", (
@@ -677,9 +678,20 @@ LEADER_LAYERS(
                 L_STR((KC_S), "hare/skilldozer/skills/\t")
             )),
         )),
+        L_STR((KC_M), "make ", (  // m also opens the password chord, so "make " types after the leader timeout (350 ms)
+            L_STR((KC_C), "check"),
+            L_STR((KC_U), "up"),
+            L_STR((KC_D), "down"),
+            L_STR((KC_T), "test"),
+            L_STR((KC_S), "seed"),
+            L_STR((KC_F), "format"),
+            L_STR((KC_L), "lint")
+        )),
+        L_STR((KC_N), "nvim "),
         L_STR((KC_S), "staffily/", (
             L_STR((KC_F), "\b-feature")
         )),
+        L_STR((KC_U, KC_C), "/usr/bin/cat"),
         L_FN((KC_Y), tmux_yank_current_line),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         L_FN((KC_SLSH), tmux_search_reverse),
