@@ -259,14 +259,6 @@ void ctrl_w(uint16_t keycode, keyrecord_t *record) {
     combo(KC_LCTL, KC_W);
 }
 
-void matterhorn_prev(uint16_t keycode, keyrecord_t *record) {
-    SEND_STRING("/left\n");
-}
-
-void matterhorn_next(uint16_t keycode, keyrecord_t *record) {
-    SEND_STRING("/right\n");
-}
-
 void kill_run(uint16_t keycode, keyrecord_t *record) {
     combo(KC_LCTL, KC_C);
     combo(KC_LCTL, KC_K);

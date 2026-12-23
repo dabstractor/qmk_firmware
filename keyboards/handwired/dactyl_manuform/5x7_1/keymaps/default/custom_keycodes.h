@@ -39,8 +39,6 @@ enum custom_keycodes {
     CTRL_C,
     CTRL_K,
     CTRL_W,
-    MATTERHORN_PREV,
-    MATTERHORN_NEXT,
     MOUSE_TO_CORNER,
     VLC_START_STOP,
     THUMB_ENTER
@@ -87,8 +85,6 @@ void tmux_search_reverse(uint16_t keycode, keyrecord_t *record);
 void ctrl_c(uint16_t keycode, keyrecord_t *record);
 void ctrl_k(uint16_t keycode, keyrecord_t *record);
 void ctrl_w(uint16_t keycode, keyrecord_t *record);
-void matterhorn_prev(uint16_t keycode, keyrecord_t *record);
-void matterhorn_next(uint16_t keycode, keyrecord_t *record);
 void kill_run(uint16_t keycode, keyrecord_t *record);
 void term_kill_run(uint16_t keycode, keyrecord_t *record);
 void vim_tab_leader(uint16_t keycode, keyrecord_t *record);

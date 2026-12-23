@@ -708,8 +708,6 @@ KeyCallback CUSTOM_KEYS[] = {
     { SELECT_ALL, &select_all },
     { COPY, &copy },
     { PASTE, &paste },
-    { MATTERHORN_PREV, &matterhorn_prev },
-    { MATTERHORN_NEXT, &matterhorn_next },
     { MOUSE_TO_CORNER, &mouse_to_corner }
 };
 
