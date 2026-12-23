@@ -114,30 +114,6 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         TMUX_HISTORY_FORWARD
     ),
 
-    [_JITSI] = LAYOUT_5x7_1(
-        // left hand
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,
-                                                          _______,  _______,
-                                                          _______,  _______,
-                                                          _______,  _______,
-                                                          _______,
-        // right hand
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        _______,  _______,  _______,  _______,  _______,  _______,  _______,
-        /* gets rid of space */       _______,  _______,  _______,  _______,
-        /* KC_TAB,   _______, */
-        _______,  _______,
-        _______,  _______,
-        _______,  _______,
-        _______
-    ),
-
     [_INKSCAPE] = LAYOUT_5x7_1(
         // left hand
         _______,  _______,  _______,  _______,  _______,  _______,  KC_DELETE,
@@ -329,12 +305,10 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
 const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     [_QWERTY]      = DEFAULT_ENCODER,
-    /* [_MAC]         = TRANS_ENCODER, */
     [_NEOVIM]      = TRANS_ENCODER,
     [_BROWSER]     = TRANS_ENCODER,
     [_TERMINAL]     = TRANS_ENCODER,
     // [_TERMINAL]    = { ENCODER_CCW_CW(KC_LEFT, KC_RIGHT), ENCODER_CCW_CW(KC_UP, KC_DOWN) },
-    [_JITSI]       = TRANS_ENCODER,
     [_INKSCAPE]    = TRANS_ENCODER,
     [_BLENDER]     = TRANS_ENCODER,
     [_GAMING]      = TRANS_ENCODER,

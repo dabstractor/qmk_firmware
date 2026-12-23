@@ -35,7 +35,6 @@ DEFINE_SERIAL_COMMANDS({
 
 DEFINE_SERIAL_LAYERS({
     { "*calculator", _NUMPAD },
-    { WT("*chrome*", "*jitsi*"), _JITSI },
     { WT("tty$", "^terminal*"), _TERMINAL },
     { WT("tty$", "^tmux attach*"), _TERMINAL },
     { WT("tty$", "^thinkpad*"), _TERMINAL },
