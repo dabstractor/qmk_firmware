@@ -466,7 +466,7 @@ DEFINE_ENCODER_PAIRS({ });
 
 #define NATIVE_TAP_HOLD(X) \
     X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
-    X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPPING_TERM + 150))
+    X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPING_TERM + 150))
 
 // Machinery: builds the tables above into the custom dispatcher and QMK's
 // per-key callbacks.
@@ -500,7 +500,9 @@ LEADER_GLOBAL(
     L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
     L_STR((KC_P), "~/projects/", (
         L_STR((KC_Q), "qmk_firmware/", (
-            L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/"),
+            L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
+                L_STR((KC_K), "keymaps/default/")
+            )),
             L_STR((KC_F), L_BSPC(10) "-field-kit/"),
             L_STR((KC_H), "ha", (
                 L_STR((KC_C), "ck"),
@@ -511,7 +513,7 @@ LEADER_GLOBAL(
             L_STR((KC_S), L_BSPC(10) "-skill/"),
             L_STR((KC_V), L_BSPC(10) "-vim/")
         )),
-        L_STR((KC_P), "~/pi-", (
+        L_STR((KC_P), "pi-", (
             L_STR((KC_A), "autocomplete/"),
             L_STR((KC_E), "editor.nvim/"),
             L_STR((KC_F), "file-injector/"),
@@ -561,7 +563,8 @@ LEADER_LAYERS(
             L_STR((KC_G), "gitignore"),
             L_STR((KC_P), "pi/agent/", (
                 L_STR((KC_A), "auth.json"),
-                L_STR((KC_S), "settings.json")
+                L_STR((KC_S, KC_S), "sessions/"),
+                L_STR((KC_S, KC_T), "settings.json")
             )),
         )),
         L_STR((KC_GRV), "~/", (
@@ -594,9 +597,9 @@ LEADER_LAYERS(
             L_STR((KC_S), "s", (
                 L_STR((KC_H), "hare/"),
                 L_STR((KC_T), "tate/", (
-                    L_STR((KC_S), "skilldozer/")
+                    L_STR((KC_S), "tate/strata/launch")
                 )),
-                L_STR((KC_S), "tate/strata/launch")
+                L_STR((KC_S), "hare/skilldozer/skills/\t")
             )),
         )),
         // L_STR((KC_P), ""),
