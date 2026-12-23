@@ -104,8 +104,12 @@ expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md
 LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
 LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
 # The real leader tables, cut VERBATIM from ../keymap.c for the table audit.
-awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c > "$TMP/leader_tables.inc"
+# Keymap-local leader macros (single-line `#define L_…`) come first, so the
+# tables below use them exactly as the firmware does.
+awk '/^#define L_[A-Z_]*\(/ { print }' ../keymap.c > "$TMP/leader_tables.inc"
+awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
 awk '/^LEADER_LAYERS\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
+awk '/^LEADER_INSERT_KEY\(/ { print }' ../keymap.c >> "$TMP/leader_tables.inc"
 grep -q 'KC_C), "~/.config' "$TMP/leader_tables.inc" || { echo "could not extract the leader tables from keymap.c"; exit 1; }
 cc "${LEADER_CFLAGS[@]}" -Wno-unused-parameter -c "$LEADER_ENGINE/super_leader.c" -o "$TMP/super_leader.o"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"

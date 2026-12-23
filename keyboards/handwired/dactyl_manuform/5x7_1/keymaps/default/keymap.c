@@ -52,9 +52,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         _______,  _______,  _______,  _______,  _______,  _______,  KC_F21,
         _______,  _______,  _______,  _______,  _______,  _______,  KC_F22,
         _______,  _______,  _______,  _______,
-                                                          _______,     CTRL_W,
+                                                          _______,        CTRL_W,
                                                           VIM_TAB_LEADER, _______,
-                                                          _______,     _______,
+                                                          _______,        _______,
                                                           _______,
         // right hand
         _______,  _______,  _______,  _______,  _______,  _______,  _______,
@@ -299,9 +299,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 };
 
 #if defined(ENCODER_MAP_ENABLE)
-                          // left                                        // right
+                          // left                           // right
 #define DEFAULT_ENCODER { ENCODER_CCW_CW(MS_WHLL, MS_WHLR), ENCODER_CCW_CW(MS_WHLU, MS_WHLD) }
-#define TRANS_ENCODER   { ENCODER_CCW_CW(_______, _______),              ENCODER_CCW_CW(_______, _______) }
+#define TRANS_ENCODER   { ENCODER_CCW_CW(_______, _______), ENCODER_CCW_CW(_______, _______) }
 
 const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     [_QWERTY]      = DEFAULT_ENCODER,
@@ -451,15 +451,30 @@ DEFINE_ENCODER_PAIRS({ });
 // defined in this one section (machinery: leader_layers.c; engine:
 // getreuer/super_leader — neither is ever edited).
 //
-// LEADER_GLOBAL entries run on every layer. L_LAYER blocks scope entries to
-// the app layer active when LEADER was pressed (utility layers don't count).
-// Exact key collisions: layer entry shadows the global one. Don't make one
-// table's sequence a strict prefix of the other's with a different output.
+// LEADER_GLOBAL entries run everywhere. L_LAYER blocks scope entries to a
+// layer and L_APP blocks to a host window (class, or WT(class, title)); both
+// are checked live at each key, so a layer held or toggled on mid-sequence
+// counts. Exact key collisions, lowest to highest: global < L_LAYER (a higher
+// layer wins) < L_APP(class) < L_APP(window). Don't make one table's sequence a
+// strict prefix of the other's with a different output.
 //   L_STR((keys), "string")   string; SS_* macros ok     L_PW(...) appends Enter
 //   L_KEY((keys), keycode)     keycode re-enters process_record
 //   L_FN((keys), handler)     any handler by name (declare in custom_keycodes.h)
 //   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
+//   L_BOL / L_EOL             line start / line end (Ctrl-A / Ctrl-E) inside a string
+//   L_NVIM()                  child row: N opens the parent's path in nvim, then Enter
+//   LEADER_INSERT_KEY(str)    the host's "insert mode" key; sent before a sequence's first text
 // ============================================================================
+
+// The "open it in nvim" child — always N, under whatever path the parent typed.
+#define L_NVIM() L_STR((KC_N), L_BOL "nvim " L_EOL "\n")
+
+// The host's "insert mode, please" key. Sent once right before the first text
+// a sequence types, so a sequence fired from normal or visual mode lands as
+// text. zsh-vi-mode binds Ctrl-O that way (keybindings.zsh): nothing to type
+// in insert mode, and a plain control byte, so no ESC for its readkey engine
+// to hold open.
+LEADER_INSERT_KEY(SS_LCTL("o"));
 
 LEADER_GLOBAL(
     L_FN((KC_SPC), clear_all_options),
@@ -477,6 +492,19 @@ LEADER_GLOBAL(
             L_STR((KC_P), "prd_pipeline/", (
                 L_STR((KC_R), "run-prd.sh")
             )),
+            L_STR((KC_S), L_BSPC(10) "sset-sandbox/staffily/"),
+        )),
+        L_STR((KC_H), "ha", (
+            L_STR((KC_C), "ck"),
+            L_STR((KC_P), "pax")
+        )),
+        L_STR((KC_L), "logos-sandbox/"),
+        L_STR((KC_M), "mcpeepants"),
+        L_STR((KC_P), "pi-", (
+            L_STR((KC_A), "autocomplete/"),
+            L_STR((KC_E), "editor.nvim/"),
+            L_STR((KC_F), "file-injector/"),
+            L_STR((KC_M), "mulligan/")
         )),
         L_STR((KC_Q), "qmk_firmware/", (
             L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
@@ -485,25 +513,15 @@ LEADER_GLOBAL(
                 )),
             )),
             L_STR((KC_F), L_BSPC(10) "-field-kit/"),
-            L_STR((KC_H), "ha", (
-                L_STR((KC_C), "ck"),
-                L_STR((KC_P), "pax")
-            )),
             L_STR((KC_N), L_BSPC(10) "-notifier/"),
             L_STR((KC_O), L_BSPC(10) "onnect/"),
             L_STR((KC_S), L_BSPC(10) "-skill/"),
             L_STR((KC_V), L_BSPC(10) "-vim/")
         )),
-        L_STR((KC_P), "pi-", (
-            L_STR((KC_A), "autocomplete/"),
-            L_STR((KC_E), "editor.nvim/"),
-            L_STR((KC_F), "file-injector/"),
-            L_STR((KC_M), "mulligan/")
-        )),
         L_STR((KC_S), "staffily/", (
+            L_STR((KC_B), "\b-boilerplate/"),
             L_STR((KC_F), "\b-feature/"),
-            L_STR((KC_T), L_BSPC(6) "gecoach/"),
-            L_STR((KC_A), L_BSPC(6) "gecoach/"),  // stagecoach: t or a
+            L_STR((KC_T), L_BSPC(6) "gecoach/" ),
             L_STR((KC_K), L_BSPC(8) "killdozer/")
         )),
         L_STR((KC_V), "voice-typing/"),
@@ -513,24 +531,28 @@ LEADER_GLOBAL(
 
 LEADER_LAYERS(
     L_LAYER(_TERMINAL,
-        L_FN((KC_Y), tmux_yank_current_line),
-        L_FN((KC_SLSH), tmux_search_reverse),
-        L_FN((KC_LBRC), tmux_copy_mode_head_start),
-        L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         // L_STR((KC_BSLS, KC_C), "\e belC | g \"\"" SS_TAP(X_LEFT)),
         L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
             L_STR((KC_H), "hypr/"),
+            L_STR((KC_I), "imv/imv_config", (L_NVIM())),
             L_STR((KC_L), "lazygit/", (
                 L_STR((KC_D), L_BSPC(5) "docker/")
             )),
             L_STR((KC_Q), "quickshell/", (
                 L_STR((KC_I), "ii")
             )),
-            L_STR((KC_S), "stagecoach/"),
+            L_STR((KC_S), "stagecoach/", (
+                L_STR((KC_C), "config.toml", (L_NVIM())),
+                L_STR((KC_W), L_BSPC(10) "wayimg/", (
+                    L_STR((KC_I), L_BOL "nv " L_EOL "init.lua\n"),
+                    L_STR((KC_N), L_BOL "nv ")
+                )),
+            )),
             L_STR((KC_T), "tmux/", (
                 L_STR((KC_P), "plugins/", (
                     L_STR((KC_T), "tmux-\t")
                 )),
+                L_NVIM()
             )),
             L_STR((KC_N), "nvim/", (
                 L_STR((KC_L), "lua/", (
@@ -544,7 +566,7 @@ LEADER_LAYERS(
                 L_STR((KC_DOT), ".zshrc"),
                 L_STR((KC_A), "aliases.zsh"),
                 L_STR((KC_C), "completions/\t", (
-                    L_STR((KC_L), "\e" L_BSPC(12) "clipboard.zsh"),
+                    L_STR((KC_L), "\e" L_BSPC(14) "lipboard.zsh"),
                 )),
                 L_STR((KC_E), "exec.zsh"),
                 L_STR((KC_F), "functions.zsh"),
@@ -565,7 +587,9 @@ LEADER_LAYERS(
             )),
             L_STR((KC_D), "diff"),
             L_STR((KC_S), "status"),
-            L_STR((KC_C), "commit -m \""),
+            L_STR((KC_C), "commit -m \"", (
+                L_STR((KC_N), "\" -n" SS_TAP(X_LEFT) SS_TAP(X_LEFT) SS_TAP(X_LEFT) SS_TAP(X_LEFT))
+            )),
             L_STR((KC_W), "show"),
             L_STR((KC_P), "push", (
                 L_STR((KC_F), " --force")
@@ -579,6 +603,10 @@ LEADER_LAYERS(
                 L_STR((KC_N), "null"),
                 L_STR((KC_G), "'.githooks'")
             ))
+        )),
+        L_STR((KC_H), "hyprctl ", (
+            L_STR((KC_C), "clients\n"),
+            L_STR((KC_R), "reload\n")
         )),
         L_STR((KC_N), "nvim "),
         L_STR((KC_M), "make ", (  // m also opens the password chord, so "make " types after the leader timeout (350 ms)
@@ -600,10 +628,15 @@ LEADER_LAYERS(
                 L_STR((KC_GRV), L_BSPC(10) "~/.gitignore")
             )),
             L_STR((KC_P), "pi/", (
-                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/"),
+                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/", (
+                    L_NVIM()
+                )),
                 L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
                 L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
-                    L_STR((KC_T), L_BSPC(7) "ttings.json")
+                    L_STR((KC_T), L_BSPC(7) "ttings.json", (
+                        L_NVIM()
+                    )),
+                    L_NVIM()
                 )),
             )),
         )),
@@ -637,25 +670,30 @@ LEADER_LAYERS(
             L_STR((KC_S), "s", (
                 L_STR((KC_H), "hare/"),
                 L_STR((KC_T), "tate/", (
-                    L_STR((KC_S), "strata/launch")
+                    L_STR((KC_P), L_BSPC(5) "hare/tmux/plugins/"),
+                    L_STR((KC_R), "strata/launch")
                 )),
-                L_STR((KC_S), "hare/skilldozer/skills/\t"),
+                L_STR((KC_S), "hare/skilldozer/skills/\t")
             )),
         )),
-        // L_STR((KC_P), ""),
         L_STR((KC_S), "staffily/", (
             L_STR((KC_F), "\b-feature")
         )),
+        L_FN((KC_Y), tmux_yank_current_line),
+        L_STR((KC_Z), "cat ~/.zsh_history | g \""),
+        L_FN((KC_SLSH), tmux_search_reverse),
+        L_FN((KC_LBRC), tmux_copy_mode_head_start),
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )
     L_LAYER(_NEOVIM,
         L_STR((KC_E), ":e!\n"),
-        L_STR((KC_BSPC), ":%s/\\s\\+$//g\n")
+        L_STR((KC_BSPC), ":%s/\\s\\+$//g\n"),
+        L_STR((KC_W), ":w!"),
     )
     L_LAYER(_BROWSER,
         L_STR((KC_B), BROWSER_URL_BAR_STR "\b" "brave://", (
-            L_STR((KC_B), "bookmarks/\n"),
+            L_STR((KC_B), "bookmarks/ "),
             L_STR((KC_E), "extensions/\n"),
             L_STR((KC_F), "flags/\n"),
             L_STR((KC_G), "gpu/\n"),
@@ -664,10 +702,11 @@ LEADER_LAYERS(
             L_STR((KC_K), "kill/\n"),
             L_STR((KC_S), "settings\n", (
                 L_STR((KC_S), BROWSER_URL_BAR_STR SS_TAP(X_RIGHT) "/system\n"),
-                L_STR((KC_Y), L_BSPC(7) "ystem\n")
+                L_STR((KC_Y), BROWSER_URL_BAR_STR SS_TAP(X_RIGHT) L_BSPC(7) "ystem\n")
             )),
             L_STR((KC_U), "usb-internals\n")
         )),
+        L_STR((KC_F), SS_LCTL("f")),
         L_STR((KC_G), BROWSER_URL_BAR_STR "github.com/", (
             L_STR((KC_D), "dabstractor/", (
                 L_STR((KC_S), "stagecoach\n")
@@ -686,8 +725,37 @@ LEADER_LAYERS(
         )),
         L_STR((KC_P2), "192.168.1.232", (
             L_STR((KC_P3), ":39410")
-        ))
+        )),
     )
+    L_APP(WT("tty$", "*ssh*merika*"),                 // inside the thinkpad session
+        L_STR((KC_P), "/home/dustin/projects/", (
+            L_STR((KC_S), "staffily/")
+        )),
+        L_STR((KC_C), "termclip")      // shadows _TERMINAL's ~/.config/
+    )
+
+    // ---- L_APP: blocks keyed on the host's focused window instead of a layer.
+    // The pattern is the same string DEFINE_SERIAL_LAYERS uses (serial_command.c):
+    // a class glob, or WT(class, title) for one window of it. Nothing here spends
+    // a layer. On a shared key, lowest to highest:
+    //   LEADER_GLOBAL < L_LAYER < L_APP(class) < L_APP(class + title)
+    // L_APP("tty$",                                   // any terminal window
+    //     L_STR((KC_T), "tmux ", (                   // parent: types, then arms its children
+    //         L_STR((KC_A), "attach -t "),
+    //         L_STR((KC_K), L_BSPC(5) "kill-server"),  // edits "tmux " away
+    //         L_STR((KC_L), "ls\n")
+    //     ))
+    // )
+    // L_APP(WT("tty$", "^tmux attach*"),              // the tmux session chooser
+    //     L_STR((KC_T), "thinkpad\n")                 // shadows the class block's "tmux "
+    // )
+    // L_APP(WT("tty$", "^thinkpad*"),                 // inside the thinkpad session
+    //     L_STR((KC_R), "systemctl restart ", (
+    //         L_STR((KC_S), "sshd"),
+    //         L_STR((KC_N), "NetworkManager")
+    //     )),
+    //     L_STR((KC_C), "cat /etc/os-release\n")      // shadows _TERMINAL's ~/.config/
+    // )
 )
 
 
