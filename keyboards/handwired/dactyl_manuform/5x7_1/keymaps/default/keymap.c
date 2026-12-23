@@ -470,7 +470,7 @@ DEFINE_ENCODER_PAIRS({ });
 
 LEADER_GLOBAL(
     L_FN((KC_SPC), clear_all_options),
-    L_STR((KC_F14, KC_F14, KC_F14), TG(_GAMING)),
+    L_KEY((KC_F14, KC_F14, KC_F14), TG(_GAMING)),
     // Usernames, passwords, paths
     L_STR((KC_U), USERNAME1),
     L_STR((KC_I), USERNAME2),
@@ -502,7 +502,10 @@ LEADER_GLOBAL(
         L_STR((KC_Q), "qmk_firmware/", (
             L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
                 L_STR((KC_K), "keymaps/default/", (
-                    L_STR((KC_K), "keymap\t")
+                    L_STR((KC_K), "keymap.c", (
+                        L_STR((KC_J), L_BSPC(1) "json", (L_NVIM())),
+                        L_NVIM()
+                    ))
                 )),
             )),
             L_STR((KC_F), L_BSPC(10) "-field-kit/"),
@@ -541,7 +544,10 @@ LEADER_LAYERS(
             )),
             L_STR((KC_N), "nvim/", (
                 L_STR((KC_L), "lua/", (
-                    L_STR((KC_I), "init.lua")
+                    L_STR((KC_I), "init.lua"),
+                    L_STR((KC_P), "plugins/", (
+                        L_STR((KC_I), "init.lua"),
+                    )),
                 )),
             )),
             L_STR((KC_Q), "quickshell/", (
@@ -563,20 +569,21 @@ LEADER_LAYERS(
             L_STR((KC_Y), "yadm/"),
             L_STR((KC_Z), "zsh/", (
                 L_STR((KC_DOT), ".zshrc"),
-                L_STR((KC_A), "aliases.zsh"),
+                L_STR((KC_A), "aliases.zsh", (L_NVIM())),
                 L_STR((KC_C), "completions/\t", (
-                    L_STR((KC_L), "\e" L_BSPC(14) "lipboard.zsh"),
+                    L_STR((KC_L), "\e" L_BSPC(14) "lipboard.zsh", (L_NVIM())),
                 )),
-                L_STR((KC_E), "exec.zsh"),
-                L_STR((KC_F), "functions.zsh"),
+                L_STR((KC_E), "exec.zsh", (L_NVIM())),
+                L_STR((KC_F), "functions.zsh", (L_NVIM())),
                 L_STR((KC_H), "helpers.zsh"),
-                L_STR((KC_I), "index.zsh"),
-                L_STR((KC_K), "keybindings.zsh"),
-                L_STR((KC_O), "options.zsh"),
-                L_STR((KC_P), "path.zsh"),
-                L_STR((KC_P), "plugins.zsh"),
-                L_STR((KC_S), "sudo.zsh"),
-                L_STR((KC_V), "vars.zsh")
+                L_STR((KC_I), "index.zsh", (L_NVIM())),
+                L_STR((KC_K), "keybindings.zsh", (L_NVIM())),
+                L_STR((KC_N), L_BSPC(3) "nap/"),
+                L_STR((KC_O), "options.zsh", (L_NVIM())),
+                L_STR((KC_P), "path.zsh", (L_NVIM())),
+                L_STR((KC_P), "plugins.zsh", (L_NVIM())),
+                L_STR((KC_S), "sudo.zsh", (L_NVIM())),
+                L_STR((KC_V), "vars.zsh", (L_NVIM()))
             )),
         )),
         L_STR((KC_DOT), ".", (
