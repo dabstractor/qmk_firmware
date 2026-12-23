@@ -39,7 +39,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_UP,    KC_H,  KC_J,   KC_K,     KC_L,    KC_SCLN,           KC_QUOT,
         KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           MO(_MOUSE),
                                  KC_MINS,  KC_EQL,  POWERSCROLL_HOLD,  KC_TAB,
-        CTL_T(KC_SPC),   THUMB_ENTER,
+        CTL_T(KC_SPC),    THUMB_ENTER,
         RGUI_T(KC_BSPC),  KC_RALT,
         TD(TD_LEAD_FN),   MO(_NUMPAD),
         MS_BTN5
@@ -307,8 +307,7 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     [_QWERTY]      = DEFAULT_ENCODER,
     [_NEOVIM]      = TRANS_ENCODER,
     [_BROWSER]     = TRANS_ENCODER,
-    [_TERMINAL]     = TRANS_ENCODER,
-    // [_TERMINAL]    = { ENCODER_CCW_CW(KC_LEFT, KC_RIGHT), ENCODER_CCW_CW(KC_UP, KC_DOWN) },
+    [_TERMINAL]    = TRANS_ENCODER,
     [_INKSCAPE]    = TRANS_ENCODER,
     [_BLENDER]     = TRANS_ENCODER,
     [_GAMING]      = TRANS_ENCODER,
@@ -440,7 +439,7 @@ DEFINE_ENCODER_PAIRS({ });
 
 #define NATIVE_TAP_HOLD(X) \
     X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
-    X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPING_TERM + 150))
+    X(RGUI_T(KC_BSPC), NTH_SET(.term = TAPPING_TERM + 150))
 
 // Machinery: builds the tables above into the custom dispatcher and QMK's
 // per-key callbacks.
@@ -471,11 +470,19 @@ LEADER_GLOBAL(
     L_STR((KC_J), L_PW(PASSWORD1)),
     L_STR((KC_K), L_PW(PASSWORD2)),
     L_STR((KC_SCLN), L_PW(BITWARDENPW)),
-    L_STR((KC_M, KC_COMM, KC_DOT, KC_SLSH), L_PW(CAMACHOPW)),
+    L_STR((KC_SLSH, KC_DOT, KC_COMM, KC_M), L_PW(CAMACHOPW)),
+    L_STR((KC_D), "~/Downloads/"),
     L_STR((KC_P), "~/projects/", (
+        L_STR((KC_A), "ai-scripts/", (
+            L_STR((KC_P), "prd_pipeline/", (
+                L_STR((KC_R), "run-prd.sh")
+            )),
+        )),
         L_STR((KC_Q), "qmk_firmware/", (
             L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
-                L_STR((KC_K), "keymaps/default/")
+                L_STR((KC_K), "keymaps/default/", (
+                    L_STR((KC_K), "keymap\t")
+                )),
             )),
             L_STR((KC_F), L_BSPC(10) "-field-kit/"),
             L_STR((KC_H), "ha", (
@@ -494,36 +501,14 @@ LEADER_GLOBAL(
             L_STR((KC_M), "mulligan/")
         )),
         L_STR((KC_S), "staffily/", (
-            L_STR((KC_F), "\b-feature"),
+            L_STR((KC_F), "\b-feature/"),
             L_STR((KC_T), L_BSPC(6) "gecoach/"),
             L_STR((KC_A), L_BSPC(6) "gecoach/"),  // stagecoach: t or a
             L_STR((KC_K), L_BSPC(8) "killdozer/")
         )),
         L_STR((KC_V), "voice-typing/"),
         L_STR((KC_W), "weave/")
-    )),
-    L_STR((KC_D), "~/Downloads/"),
-    L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
-        L_STR((KC_T), "tmux/", (
-            L_STR((KC_P), "plugins/", (
-                L_STR((KC_T), "tmux-\t")
-            )),
-        )),
-        L_STR((KC_H), "hypr/"),
-        L_STR((KC_L), "lazygit/"),
-        L_STR((KC_S), "stagecoach/"),
-        L_STR((KC_Q), "quickshell/", (
-            L_STR((KC_I), "ii")
-        )),
-        L_STR((KC_N), "nvim/", (
-            L_STR((KC_L), "lua/", (
-                L_STR((KC_I), "init.lua")
-            )),
-        )),
-        L_STR((KC_A), "alacritty/"),
-        L_STR((KC_M), "mpv/"),
-        L_STR((KC_Z), "zsh/")
-    )),
+    ))
 )
 
 LEADER_LAYERS(
@@ -533,25 +518,106 @@ LEADER_LAYERS(
         L_FN((KC_LBRC), tmux_copy_mode_head_start),
         L_STR((KC_Z), "cat ~/.zsh_history | g \""),
         // L_STR((KC_BSLS, KC_C), "\e belC | g \"\"" SS_TAP(X_LEFT)),
+        L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
+            L_STR((KC_H), "hypr/"),
+            L_STR((KC_L), "lazygit/", (
+                L_STR((KC_D), L_BSPC(5) "docker/")
+            )),
+            L_STR((KC_Q), "quickshell/", (
+                L_STR((KC_I), "ii")
+            )),
+            L_STR((KC_S), "stagecoach/"),
+            L_STR((KC_T), "tmux/", (
+                L_STR((KC_P), "plugins/", (
+                    L_STR((KC_T), "tmux-\t")
+                )),
+            )),
+            L_STR((KC_N), "nvim/", (
+                L_STR((KC_L), "lua/", (
+                    L_STR((KC_I), "init.lua")
+                )),
+            )),
+            L_STR((KC_A), "alacritty/"),
+            L_STR((KC_M), "mpv/"),
+            L_STR((KC_Y), "yadm/"),
+            L_STR((KC_Z), "zsh/", (
+                L_STR((KC_DOT), ".zshrc"),
+                L_STR((KC_A), "aliases.zsh"),
+                L_STR((KC_C), "completions/\t", (
+                    L_STR((KC_L), "\e" L_BSPC(12) "clipboard.zsh"),
+                )),
+                L_STR((KC_E), "exec.zsh"),
+                L_STR((KC_F), "functions.zsh"),
+                L_STR((KC_H), "helpers.zsh"),
+                L_STR((KC_I), "index.zsh"),
+                L_STR((KC_K), "keybindings.zsh"),
+                L_STR((KC_O), "options.zsh"),
+                L_STR((KC_P), "path.zsh"),
+                L_STR((KC_P), "plugins.zsh"),
+                L_STR((KC_S), "sudo.zsh"),
+                L_STR((KC_V), "vars.zsh")
+            )),
+        )),
+        L_STR((KC_G), "git ", (
+            L_STR((KC_2), "\b@github.com:",(
+                L_STR((KC_D), "dabstractor/"),
+                L_STR((KC_M), "mulletware/")
+            )),
+            L_STR((KC_D), "diff"),
+            L_STR((KC_S), "status"),
+            L_STR((KC_C), "commit -m \""),
+            L_STR((KC_W), "show"),
+            L_STR((KC_P), "push", (
+                L_STR((KC_F), " --force")
+            )),
+            L_STR((KC_L), "log ", (
+                L_STR((KC_P), "-p "),
+                L_STR((KC_O), "--oneline ")
+            )),
+            L_STR((KC_R), "rebase --onto main "),
+            L_STR((KC_H), "config core.hooksPath ", (
+                L_STR((KC_N), "null"),
+                L_STR((KC_G), "'.githooks'")
+            ))
+        )),
+        L_STR((KC_N), "nvim "),
+        L_STR((KC_M), "make ", (  // m also opens the password chord, so "make " types after the leader timeout (350 ms)
+            L_STR((KC_C), "check"),
+            L_STR((KC_U), "up"),
+            L_STR((KC_D), "down"),
+            L_STR((KC_T), "test"),
+            L_STR((KC_S), "seed"),
+            L_STR((KC_F), "format"),
+            L_STR((KC_L), "lint")
+        )),
         L_STR((KC_DOT), ".", (
-            L_STR((KC_G), "gitignore"),
-            L_STR((KC_P), "pi/agent/", (
-                L_STR((KC_A), "auth.json"),
-                L_STR((KC_S, KC_S), "sessions/"),
-                L_STR((KC_S, KC_T), "settings.json")
+            L_STR((KC_E), "env", (
+                L_STR((KC_R), "rc")
+            )),
+            L_STR((KC_R), "envrc"),
+            L_STR((KC_G), "gitignore", (
+                L_STR((KC_C), L_BSPC(10) "~/.gitconfig"),
+                L_STR((KC_GRV), L_BSPC(10) "~/.gitignore")
+            )),
+            L_STR((KC_P), "pi/", (
+                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/"),
+                L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
+                L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
+                    L_STR((KC_T), L_BSPC(7) "ttings.json")
+                )),
             )),
         )),
         L_STR((KC_GRV), "~/", (
             L_STR((KC_DOT), ".", (
-                L_STR((KC_G), "git", (
+                L_STR((KC_G), "git\t", (
                     L_STR((KC_C), "config"),
-                    L_STR((KC_I),  "ignore")
+                    L_STR((KC_I), "ignore")
                 )),
                 L_STR((KC_P), "pi/agent/", (
                     L_STR((KC_A), "auth.json"),
                     L_STR((KC_S), "settings.json")
                 )),
-                L_STR((KC_S), "ssh", (
+                L_STR((KC_S), "ssh/", (
                     L_STR((KC_C), "config")
                 )),
                 L_STR((KC_Z), "zsh_history")
@@ -571,9 +637,9 @@ LEADER_LAYERS(
             L_STR((KC_S), "s", (
                 L_STR((KC_H), "hare/"),
                 L_STR((KC_T), "tate/", (
-                    L_STR((KC_S), "tate/strata/launch")
+                    L_STR((KC_S), "strata/launch")
                 )),
-                L_STR((KC_S), "hare/skilldozer/skills/\t")
+                L_STR((KC_S), "hare/skilldozer/skills/\t"),
             )),
         )),
         // L_STR((KC_P), ""),
@@ -583,10 +649,45 @@ LEADER_LAYERS(
         // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
         L_ZK_ALL
     )
+    L_LAYER(_NEOVIM,
+        L_STR((KC_E), ":e!\n"),
+        L_STR((KC_BSPC), ":%s/\\s\\+$//g\n")
+    )
     L_LAYER(_BROWSER,
+        L_STR((KC_B), BROWSER_URL_BAR_STR "\b" "brave://", (
+            L_STR((KC_B), "bookmarks/\n"),
+            L_STR((KC_E), "extensions/\n"),
+            L_STR((KC_F), "flags/\n"),
+            L_STR((KC_G), "gpu/\n"),
+            L_STR((KC_H), "history/\n"),
+            L_STR((KC_I), "inspect/\n"),
+            L_STR((KC_K), "kill/\n"),
+            L_STR((KC_S), "settings\n", (
+                L_STR((KC_S), BROWSER_URL_BAR_STR SS_TAP(X_RIGHT) "/system\n"),
+                L_STR((KC_Y), L_BSPC(7) "ystem\n")
+            )),
+            L_STR((KC_U), "usb-internals\n")
+        )),
+        L_STR((KC_G), BROWSER_URL_BAR_STR "github.com/", (
+            L_STR((KC_D), "dabstractor/", (
+                L_STR((KC_S), "stagecoach\n")
+            )),
+            L_STR((KC_E), "edumacator/"),
+            L_STR((KC_M), "mulletware/", (
+                L_STR((KC_S), "staffily\n"),
+                L_STR((KC_W), "web-app-boilerplate\n")
+            )),
+        )),
         L_FN((KC_Y), browser_move_tab_mod)
     )
-    // L_LAYER(_NEOVIM,)
+    L_LAYER(_NUMPAD,
+        L_STR((KC_P1), "ghost", (
+            L_STR((KC_P3), ":39410")
+        )),
+        L_STR((KC_P2), "192.168.1.232", (
+            L_STR((KC_P3), ":39410")
+        ))
+    )
 )
 
 
