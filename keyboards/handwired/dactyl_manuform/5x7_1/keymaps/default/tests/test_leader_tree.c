@@ -121,6 +121,8 @@ void send_string_P(const char* s) {
     }
 }
 
+void send_string(const char* s) { send_string_P(s); }
+
 // Same trampolines as custom_keycodes.c.
 void leader_call_keycode_handler(void* user_data) { ((keycode_handler_t)user_data)(0, NULL); }
 void leader_call_plain_handler(void* user_data) { ((plain_handler_t)user_data)(); }
@@ -190,6 +192,9 @@ LEADER_GLOBAL(
     )),
     L_STR((KC_G), "g-global"),
     L_KEY((KC_B), KC_LEFT),
+    L_STR((KC_1), ".", (L_STR((KC_2), "e"))),
+    L_STR((KC_3), "ha"),
+    L_STR((KC_4), SS_TAP(X_LEFT) "x"),
 )
 // L_LAYER blocks bring their own trailing comma, exactly as in keymap.c.
 LEADER_LAYERS(
@@ -303,6 +308,19 @@ void clear_all_options(uint16_t keycode, keyrecord_t* record) { (void)keycode; (
 #include "leader_tables.inc"
 
 int main(void) {
+    // Very short first text is marked X, Backspace, X; a child after it is not.
+    for (int again = 0; again < 2; ++again) {   // the mark comes back with every new sequence
+        reset_all(); leader_toggle(); press(KC_1);
+        CHECK(strcmp(out, ".\b.") == 0);
+        press(KC_2);
+        CHECK(strcmp(out, ".\b.e") == 0);
+    }
+    reset_all(); leader_toggle(); press(KC_3);
+    CHECK(strcmp(out, "h\bha") == 0);
+    reset_all(); leader_toggle(); press(KC_4);  // opens with a tap, not a character: never marked
+    CHECK(strchr(out, '\b') == NULL);
+    reset_all();
+
     // Parent, then a child inside the window: appended, no wait at the parent.
     reset_all();
     leader_toggle();
