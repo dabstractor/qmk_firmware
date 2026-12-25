@@ -83,6 +83,10 @@
 #ifndef LEADER_TREE_CHILD_TIMEOUT
 #error "Define LEADER_TREE_CHILD_TIMEOUT in config.h: ms to press the first child key after a parent (0 = until the next key)."
 #endif
+#ifndef LEADER_ROLL_MS
+#error "Define LEADER_ROLL_MS in config.h: ms a leader letter waits for a second key."
+#endif
+_Static_assert(LEADER_ROLL_MS >= 50 && LEADER_ROLL_MS <= 2000, "config.h: LEADER_ROLL_MS must be 50 to 2000");
 #ifndef LEADER_TREE_NEXT_KEY
 #define LEADER_TREE_NEXT_KEY KC_EQL
 #endif
@@ -191,6 +195,16 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define LEADER_CHORD(kc_) (super_leader_output_t){ .fn = leader_send_chord, .param = { .user_data = (void*)(uintptr_t)(kc_) } }
 #define L_CHORD_2_(keys_, kc_) L_ROW_(keys_, LEADER_CHORD(kc_))
 #define L_CHORD_3_(keys_, kc_, kids_) L_ROW_K_(keys_, LEADER_CHORD(kc_), kids_)
+// L_ROLL((keys), chord, (children)): a chord with rarer variations behind it. It waits
+// LEADER_ROLL_MS for one of its children: that child runs instead, anything else (or
+// nothing) sends the chord. Use L_CHORD when there are no children: that is instant.
+#define L_ROLL(keys_, kc_, kids_) \
+    { .keys = L_KEYS(keys_), .output = LEADER_CHORD(kc_), .late = true, .kids = L_KIDS_ kids_, .kid_count = L_KIDS_N_ kids_ }
+// L_WINDOW((keys), WIN_...[, (children)]): what the knobs do next (window_mode.c).
+#define L_WINDOW(...) L_ENTRY_(L_WINDOW, __VA_ARGS__)
+#define LEADER_WINDOW(mode_) SUPER_LEADER_FUN(window_mode_start, (void*)(uintptr_t)(mode_))
+#define L_WINDOW_2_(keys_, mode_) L_ROW_(keys_, LEADER_WINDOW(mode_))
+#define L_WINDOW_3_(keys_, mode_, kids_) L_ROW_K_(keys_, LEADER_WINDOW(mode_), kids_)
 #define L_UNI(...) L_ENTRY_(L_UNI, __VA_ARGS__)
 #define L_UNI_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_UNI(str_))
 #define L_UNI_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_UNI(str_), kids_)
@@ -253,6 +267,7 @@ typedef struct leader_node {
     uint8_t                   kid_count;
     uint8_t                   layer;      // LEADER_LAYER_ANY, or (app layer + 1) for an L_LAYER block
     const char*              app;        // L_APP: host pattern (class, or WT(class, title)); NULL otherwise
+    bool                      late;       // L_ROLL: hold the output back until no child can follow
 } leader_node_t;
 
 // Defined in keymap.c (LEADER SEQUENCES section) via the wrappers above.
@@ -307,6 +322,7 @@ static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
 static uint16_t deadline;
 static const leader_node_t* closed_rows;    // the table an unknown key just closed…
 static uint16_t               closed_key;    // …and that key, until the next press
+static const leader_node_t* late_node;     // an L_ROLL row whose chord is still held back
 static keypos_t noted_pos;                  // where the last physical key went down
 
 // Set aside held and latched modifiers around an engine (re)start. The engine
@@ -415,6 +431,12 @@ static void leader_add_table(const leader_node_t* node, const char* text) {
     strcpy(tables[table_count++].text, text);
 }
 
+static void leader_send_late(void) {
+    const leader_node_t* node = late_node;
+    late_node                 = NULL;
+    if (node != NULL) node->output.fn(node->output.param.user_data);
+}
+
 // Type the top choice and arm the children of every choice.
 static void leader_apply_choices(void) {
     const leader_choice_t* top = &choices[choice_count - 1];
@@ -431,7 +453,9 @@ static void leader_apply_choices(void) {
         leader_show(top->base);
         choice_count = 0;
         screen[0]    = '\0';
-        if (node->output.fn != NULL) {
+        if (node->late) {
+            late_node = node;
+        } else if (node->output.fn != NULL) {
             node->output.fn(node->output.param.user_data);
         } else {
             leader_tap(node->output.param.keycode);
@@ -513,7 +537,8 @@ void super_leader_start_user(void) {
     window_pending = false;
     first_key_seen = false;
     if (in_window) {
-        deadline = (window_ms != 0) ? (uint16_t)(timer_read() + window_ms) : 0;
+        const uint16_t ms = (late_node != NULL) ? LEADER_ROLL_MS : window_ms;
+        deadline          = (ms != 0) ? (uint16_t)(timer_read() + ms) : 0;
         return;
     }
     // The trunk, or a namespace. The trunk is two lists: LEADER_GLOBAL, then LEADER_LAYERS.
@@ -655,16 +680,36 @@ static void leader_scan_table(leader_scan_t* scan, uint8_t table, layer_state_t 
     }
 }
 
+// The key's letter on the base layer: the numpad and mouse layers must not hide a command.
+// Tap/hold keys can be delivered late, after noted_pos has moved on; they stay as they are.
+static uint16_t leader_plain_key(uint16_t keycode, keypos_t pos) {
+    if (keycode == KC_SPC || keycode == KC_BSPC || pos.row >= MATRIX_ROWS) return keycode;
+    const uint16_t base = keymap_key_to_keycode(_QWERTY, pos);
+    return (base == KC_NO || (base >= QK_MOD_TAP && base < QK_KB)) ? keycode : base;
+}
+
+// Is this namespace open with no key pressed yet?
+__attribute__((unused)) static bool leader_waiting(const leader_node_t* rows) {
+    return super_leader_sequence_active() && active_rows == rows && !in_window && !first_key_seen;
+}
+
 void super_leader_add_user(const uint16_t* seq, uint8_t num_seq, bool* partial) {
     if (num_seq > 0) first_key_seen = true;
+    static uint16_t plain[8];
+    if (active_rows != leader_seqs_global && num_seq > 0 && num_seq <= 8) {
+        memcpy(plain, seq, (num_seq - 1) * sizeof plain[0]);
+        plain[num_seq - 1] = leader_plain_key(seq[num_seq - 1], noted_pos);
+    }
     leader_scan_t scan;
     memset(&scan, 0, sizeof scan);
-    scan.seq     = seq;
+    scan.seq     = (active_rows != leader_seqs_global && num_seq <= 8) ? plain : seq;
     scan.num_seq = num_seq;
     const layer_state_t live = leader_live_layers();
     const char* const   ctx  = notifier_current_context();
     for (uint8_t t = 0; t < table_count; ++t) leader_scan_table(&scan, t, live, ctx);
     if (scan.longer) *partial = true;
+    if (scan.count > 0) late_node = NULL;                           // a variation: it replaces the chord
+    else if (num_seq > 0 && !scan.longer) leader_send_late();       // some other key: the chord goes first
     if (scan.count == 0) {
         // A child on NEXT_KEY comes first; with nothing to swap to, the key types itself.
         if (in_window && num_seq == 1 && !scan.longer && seq[0] == LEADER_TREE_NEXT_KEY && leader_has_next()) {
@@ -705,7 +750,9 @@ void housekeeping_task_user(void) {
     if ((in_window || active_rows != leader_seqs_global) && !first_key_seen && deadline != 0 && super_leader_sequence_active() &&
         timer_expired(timer_read(), deadline)) {
         super_leader_cancel();
+        leader_send_late();
     }
+    window_mode_task();
 }
 
 // Remember where the last physical key went down, so a parent's tapped L_KEY

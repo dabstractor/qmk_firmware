@@ -43,7 +43,8 @@ enum custom_keycodes {
     VLC_START_STOP,
     THUMB_ENTER,
     THUMB_DESKTOP, // left thumb: hold Shift, tap desktop leader
-    CAPS_KEY       // left pinky: Caps Word / Caps Lock with the left thumb (caps_keys.c)
+    CAPS_KEY,      // left pinky: Caps Word / Caps Lock with the left thumb (caps_keys.c)
+    LEADER_MOUSE   // right pinky: hold mouse layer; can be a leader too (window_mode.c)
 };
 
 // ---- Handler declarations --------------------------------------------------
@@ -112,8 +113,13 @@ bool custom_mod_tap_caps_lock_off(void);
 bool custom_mod_tap_caps_any(void);              // Caps Lock or Caps Word is on
 bool custom_mod_tap_down(uint16_t keycode);      // this custom tap/hold key is physically held
 bool custom_mod_tap_met_caps(uint16_t keycode);  // …and a caps mode was on when it went down
-// Tap of the left thumb: LEADER_NAMESPACE(desktop, ...) in leader_tree.c.
+// LEADER_NAMESPACE(desktop, ...) in leader_tree.c; its keys all go through desktop_leader.
 void leader_start_desktop(uint16_t keycode, keyrecord_t *record);
+void desktop_leader(uint16_t keycode, keyrecord_t *record);
+// What the knobs do after the desktop leader (window_mode.c, L_WINDOW rows).
+enum window_modes { WIN_NONE, WIN_RESIZE, WIN_SWAP, WIN_CARRY, WIN_FLIP, WIN_FLIP_APP, WIN_NUDGE, WIN_SPLIT, WIN_EVEN };
+void window_mode_start(void *mode);
+void window_mode_task(void);
 
 // ---- Custom tap/hold machinery (custom_mod_map.c) ----------------------------
 // Escape hatch used by clear_all_options() (leader SPACE): forget pending taps, release custom holds.

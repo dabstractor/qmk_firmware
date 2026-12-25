@@ -1,4 +1,5 @@
 // caps_keys.c - Caps Word and Caps Lock on the left pinky and left thumb.
+//   press the pinky by itself          nothing, or the desktop leader (config.h: LEADER_ON_LEFT_PINKY)
 //   hold the thumb, strike the pinky   Caps Word
 //   hold the pinky, strike the thumb   Caps Lock
 //   any caps mode on, press the pinky  everything off, at the press
@@ -57,6 +58,8 @@ static bool caps_keys_process(uint16_t keycode, keyrecord_t *record) {
             caps_all_off();
         } else if (custom_mod_tap_down(THUMB_DESKTOP)) {
             caps_word_on();
+        } else if (LEADER_ON_LEFT_PINKY) {
+            desktop_leader(keycode, record); // a thumb strike after this closes it again
         }
         return true;
     }

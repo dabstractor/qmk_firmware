@@ -5,6 +5,9 @@
 
 ## Keymap development philosophy — end-user ease-of-use is the primary priority
 
+**Before adding, moving or suggesting any key, read `keymaps/default/FEEL.md`:** which fingers, hands and
+letters work for the person using this board, what is on trial, and what is still open. Update it when that changes.
+
 This keymap is DX-first. Every new implementation, abstraction, module, or
 snippet — no exceptions — is judged first by how it behaves the *next* time
 it's touched, not by how cleverly it works today:

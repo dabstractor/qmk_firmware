@@ -72,7 +72,7 @@ static inline uint16_t get_tap_keycode(uint16_t keycode) { return keycode; }
 
 // ---- key records --------------------------------------------------------------
 typedef struct { uint8_t col; uint8_t row; } keypos_t;
-typedef struct { keypos_t key; uint16_t time; bool pressed; } keyevent_t;
+typedef struct { keypos_t key; uint16_t time; bool pressed; bool knob; } keyevent_t;
 typedef struct { uint16_t count; bool interrupted; bool pressed; } tap_t;
 typedef struct { keyevent_t event; uint16_t keycode; tap_t tap; } keyrecord_t;
 #define KEYEQ(a, b) ((a).row == (b).row && (a).col == (b).col)
@@ -100,6 +100,19 @@ void    set_oneshot_layer(uint8_t layer, uint8_t state);
 
 uint16_t timer_read(void);
 bool     timer_expired(uint16_t current, uint16_t deadline);
+#define timer_elapsed(since) ((uint16_t)(timer_read() - (since)))
+#define TAPPING_TERM 200
+#define MATRIX_ROWS 12
+#define NUM_ENCODERS 2
+#define KEYLOC_ENCODER_CW 253
+#define KEYLOC_ENCODER_CCW 252
+#define IS_ENCODEREVENT(event) ((event).knob)
+enum { MS_WHLU = 0xDB, MS_WHLD, MS_WHLL, MS_WHLR };
+uint16_t keymap_key_to_keycode(uint8_t layer, keypos_t key);
+void     register_code(uint8_t keycode);
+void     unregister_code(uint8_t keycode);
+void     layer_on(uint8_t layer);
+void     layer_off(uint8_t layer);
 
 void process_record(keyrecord_t* record);
 void send_string_P(const char* str);

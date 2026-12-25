@@ -45,6 +45,8 @@ cc "${CFLAGS[@]}" -Wno-unused-parameter -o "$TMP/test_custom_mod_tap_review" tes
 # The keymap's real thumb and pinky, through the real routing.
 cc "${CFLAGS[@]}" -Wno-unused-parameter -Wno-unused-function -o "$TMP/test_caps_keys" test_caps_keys.c
 "$TMP/test_caps_keys"
+cc "${CFLAGS[@]}" -Wno-unused-parameter -Wno-unused-function -DLEADER_ON_LEFT_PINKY=1 -o "$TMP/test_caps_keys_pinky" test_caps_keys.c
+"$TMP/test_caps_keys_pinky"
 
 # ---- build-time rejection: malformed declarations must not compile -------------
 PRELUDE='#include "cmt_fakes.h"
@@ -105,7 +107,7 @@ expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md
 # tests/fake/leader is a stand-in QMK header. The engine compiles as its own
 # object, so its weak hooks and the keymap's real ones meet exactly as in firmware.
 LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
-LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
+LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 -DLEADER_ROLL_MS=200 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
 # The real leader tables: ../leader_tree.c whole, minus its #includes, so its local
 # macros come along exactly as the firmware sees them.
 grep -v '^#include' ../leader_tree.c > "$TMP/leader_tables.inc"
@@ -116,6 +118,14 @@ NOTIFIER=../../../../../../../modules/dabstractor/qmk_notifier
 cc -std=c11 -w '-DQMK_KEYBOARD_H="qmk_keyboard_stub.h"' -I"$NOTIFIER/qmk_stubs" -I"$NOTIFIER" -c "$NOTIFIER/notifier.c" -o "$TMP/notifier.o"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_NOTIFIER -DCONSOLE_ENABLE -I"$TMP" -o "$TMP/test_leader_windows" test_leader_windows.c "$TMP/super_leader.o" "$TMP/notifier.o"
 "$TMP/test_leader_windows"
+# The desktop leader, the knobs and a model of ~/.config/hypr/custom/winmode.lua.
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_WINDOW_MODE -I"$TMP" -o "$TMP/test_window_mode" test_window_mode.c "$TMP/super_leader.o"
+"$TMP/test_window_mode"
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_WINDOW_MODE -DPINKIES=1 -I"$TMP" -o "$TMP/test_window_pinkies" test_window_mode.c "$TMP/super_leader.o"
+"$TMP/test_window_pinkies"
+# The same with every preference changed: they are preferences, not assumptions.
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_WINDOW_MODE -DOTHER_FEEL -I"$TMP" -o "$TMP/test_window_feel" test_window_mode.c "$TMP/super_leader.o"
+"$TMP/test_window_feel"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"
 "$TMP/test_leader_tree"
 # Every sequence with the text it leaves on screen: LEADER_DUMP=1 ./run_tests.sh

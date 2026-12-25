@@ -418,64 +418,90 @@ LEADER_LAYERS(
     // )
 )
 
-// ---- Desktop leader: tap the left thumb. ------------------------------------------------
-// Every row sends a chord Hyprland already binds (~/.config/hypr/custom), unchanged, so the
-// old chords keep working next to it. L_CHORD((keys), chord) goes straight to the host.
-// A parent with "" types nothing and just opens its children.
+// ---- Desktop leader: tap the left thumb (the pinkies can do it too: config.h, FEEL). -------
+// Every row sends a chord Hyprland already binds (~/.config/hypr/custom), so those keep
+// working next to it. Turn a knob right after the leader: resize (window_mode.c).
+//   One key, two at most (the tests hold you to it). A letter is the thing itself; its rarer
+//   variations roll along the row behind it. Left hand and right hand each stand alone.
+//   L_CHORD((keys), chord)               instant
+//   L_ROLL((keys), chord, (children))    waits a moment for a second key
+//   L_WINDOW((keys), WIN_...)            what the knobs do next
+
 LEADER_NAMESPACE(desktop,
-    // Knobs: one letter, then both thumbs are free to turn. Ends when you stop (winmode.lua).
-    L_CHORD((KC_R), LGUI(KC_W)),                    // resize
-    L_CHORD((KC_S), LALT(LGUI(KC_W))),              // swap / move
-    L_CHORD((KC_F), LCTL(LGUI(KC_W))),              // focus
-    L_CHORD((KC_C), LSFT(LGUI(KC_W))),              // carry to another workspace
-
-    L_STR((KC_W), "", (                             // this window
-        L_CHORD((KC_F), LGUI(KC_F)),                //   fullscreen
-        L_CHORD((KC_M), LALT(LGUI(KC_F))),          //   maximize (faux fullscreen)
-        L_CHORD((KC_T), LALT(LGUI(KC_SPC))),        //   tile / float
-        L_CHORD((KC_S), LALT(LGUI(KC_S))),          //   send to scratchpad
-        L_CHORD((KC_G), LCTL(LALT(LGUI(KC_S)))),    //   go there with it
+    // ---- left hand: windows ----
+    // What the knobs do. The same keys work straight after the leader and in the middle of
+    // turning, where pressing one twice goes back to resize. Only the four columns the
+    // fingers rest on, and the two rows nearest the thumb.
+    L_WINDOW((KC_Z), WIN_NUDGE),                    // pinky:  nudge over, like dragging it there
+    L_WINDOW((KC_X), WIN_SWAP),                     // ring:   swap (tiled) / move (floating)
+    L_WINDOW((KC_C), WIN_CARRY, (                   // middle: carry to another workspace
+        L_CHORD((KC_C), LGUI(KC_C)),                //   again, before any turn: calculator
     )),
-    L_CHORD((KC_D), LCTL(LGUI(KC_S))),              // drawer: show / hide the scratchpad
-    L_CHORD((KC_O), LALT(LGUI(KC_TAB))),            // overview
+    L_WINDOW((KC_V), WIN_FLIP, (                    // index:  flip through windows
+        L_CHORD((KC_V), LGUI(KC_V)),                //   again, before any turn: limoni
+    )),
+    L_WINDOW((KC_RBRC), WIN_FLIP_APP),              // middle, below C: flip, this app's windows only
+    // ... and once, no knob:
+    L_WINDOW((KC_LBRC), WIN_EVEN),                  // ring, below X: even out the whole screen
+    L_WINDOW((POWERSCROLL_HOLD), WIN_SPLIT),        // tap it: flip the split direction (held, it still speeds up the knobs)
+    L_WINDOW((KC_EQL), WIN_EVEN),                   // the same two where vim and tmux have them
+    L_WINDOW((KC_BSLS), WIN_SPLIT),                 // flip the split direction (once, no knob)
+    L_ROLL((KC_F), LGUI(KC_F), (                    // fullscreen
+        L_CHORD((KC_F), LALT(LGUI(KC_F))),          //   maximize
+        L_CHORD((KC_D), LALT(LGUI(KC_SPC))),        //   float / tile
+    )),
+    L_ROLL((KC_S), LCTL(LGUI(KC_S)), (              // scratchpad: show / hide
+        L_CHORD((KC_S), LALT(LGUI(KC_S))),          //   send this window there
+        L_CHORD((KC_D), LCTL(LALT(LGUI(KC_S)))),    //   ... and go with it
+    )),
+    L_STR((KC_Q), "", (                             // nothing by itself
+        L_CHORD((KC_Q), LGUI(KC_Q)),                //   close
+    )),
+    // The number row: workspaces of this group, as with Super.
+    L_CHORD((KC_1), LGUI(KC_1)), L_CHORD((KC_2), LGUI(KC_2)), L_CHORD((KC_3), LGUI(KC_3)),
+    L_CHORD((KC_4), LGUI(KC_4)), L_CHORD((KC_5), LGUI(KC_5)), L_CHORD((KC_6), LGUI(KC_6)),
+    L_CHORD((KC_7), LGUI(KC_7)), L_CHORD((KC_8), LGUI(KC_8)), L_CHORD((KC_9), LGUI(KC_9)),
+    L_CHORD((KC_0), LGUI(KC_0)),
 
+    // ---- left hand: things ----
     L_CHORD((KC_T), LALT(LGUI(KC_T))),              // new terminal
-    L_CHORD((KC_N), LGUI(KC_N)),                    // neovide
-    L_CHORD((KC_Q), LGUI(KC_SCLN)),                 // quick note (obsidian)
-    L_CHORD((KC_U), LGUI(KC_U)),                    // clickup
-    L_CHORD((KC_H), LGUI(KC_B)),                    // htop (btop)
-    L_CHORD((KC_K), LGUI(KC_C)),                    // kalculator
-    L_CHORD((KC_E), LGUI(KC_E)),                    // emoji and characters
-    L_CHORD((KC_Y), LGUI(KC_ENT)),                  // yank history (clipboard)
-    L_CHORD((KC_SPC), LGUI(KC_X)),                  // play / pause
+    L_ROLL((KC_E), LGUI(KC_N), (                    // editor: neovide
+        L_CHORD((KC_R), LGUI(KC_E)),                //   characters and emoji
+    )),
+    L_ROLL((KC_R), LGUI(KC_P), (                    // browser: brave
+        L_CHORD((KC_E), LCTL(LGUI(KC_P))),          //   second profile
+        L_CHORD((KC_W), LALT(LGUI(KC_P))),          //   pick a profile
+    )),
+    L_ROLL((KC_D), LCTL(LALT(LGUI(KC_D))), (        // dictation: big model
+        L_CHORD((KC_S), LALT(LGUI(KC_D))),          //   lite model
+        L_CHORD((KC_F), LCTL(LGUI(KC_D))),          //   whole sentence at the end
+    )),
+    L_CHORD((KC_B), LGUI(KC_B)),                    // btop
+    L_ROLL((KC_A), LGUI(KC_A), (                    // claude
+        L_CHORD((KC_A), LCTL(LGUI(KC_A))),          //   chatgpt
+        L_CHORD((KC_S), LALT(LGUI(KC_A))),          //   chatgpt, other profile
+        L_CHORD((KC_D), LCTL(LALT(LGUI(KC_A)))),    //   ai studio
+    )),
+    L_CHORD((THUMB_ENTER), LGUI(KC_ENT)),           // clipboard history: slam the right thumb
 
-    L_STR((KC_A), "", (                             // ai
-        L_CHORD((KC_A), LGUI(KC_A)),                //   claude
-        L_CHORD((KC_C), LCTL(LGUI(KC_A))),          //   chatgpt, main profile
-        L_CHORD((KC_S), LALT(LGUI(KC_A))),          //   chatgpt, second profile
+    // ---- right hand: the letters Super already uses ----
+    L_ROLL((KC_P), LGUI(KC_P), (                    // brave
+        L_CHORD((KC_O), LCTL(LGUI(KC_P))),          //   second profile
+        L_CHORD((KC_I), LALT(LGUI(KC_P))),          //   pick a profile
     )),
-    L_STR((KC_B), "", (                             // brave
-        L_CHORD((KC_B), LGUI(KC_P)),                //   main profile
-        L_CHORD((KC_S), LCTL(LGUI(KC_P))),          //   second profile
-        L_CHORD((KC_P), LALT(LGUI(KC_P))),          //   pick one
+    L_ROLL((KC_N), LGUI(KC_N), (                    // neovide
+        L_CHORD((KC_M), LALT(LGUI(KC_N))),          //   sidebar
     )),
-    L_STR((KC_M), "", (                             // messages and mail
-        L_CHORD((KC_M), LGUI(KC_M)),                //   mattermost
-        L_CHORD((KC_S), LALT(LGUI(KC_M))),          //   signal
-        L_CHORD((KC_G), LGUI(KC_I)),                //   gmail, main profile
-        L_CHORD((KC_H), LALT(LGUI(KC_I))),          //   gmail, second profile
-        L_CHORD((KC_Z), LCTL(LGUI(KC_I))),          //   zoho
-        L_CHORD((KC_J), LCTL(LALT(LGUI(KC_V)))),    //   jitsi
+    L_ROLL((KC_M), LGUI(KC_M), (                    // mattermost
+        L_CHORD((KC_N), LALT(LGUI(KC_M))),          //   signal
     )),
-    L_STR((KC_P), "", (                             // picture of the screen
-        L_CHORD((KC_S), LSFT(LGUI(KC_S))),          //   snip
-        L_CHORD((KC_T), LSFT(LGUI(KC_X))),          //   text from it
-        L_CHORD((KC_C), LSFT(LGUI(KC_C))),          //   color picker
-        L_CHORD((KC_R), LSFT(LGUI(KC_R))),          //   record a region
+    L_ROLL((KC_I), LGUI(KC_I), (                    // gmail
+        L_CHORD((KC_O), LALT(LGUI(KC_I))),          //   second gmail
+        L_CHORD((KC_P), LCTL(LGUI(KC_I))),          //   zoho
     )),
-    L_STR((KC_V), "", (                             // voice typing
-        L_CHORD((KC_V), LCTL(LALT(LGUI(KC_D)))),    //   big model
-        L_CHORD((KC_L), LALT(LGUI(KC_D))),          //   lite model
-        L_CHORD((KC_B), LCTL(LGUI(KC_D))),          //   whole sentence at the end
-    )),
+    L_CHORD((KC_Y), LGUI(KC_Y)),                    // youtube music
+    L_CHORD((KC_SPC), LGUI(KC_X)),                  // play / pause
+    L_CHORD((KC_U), LGUI(KC_U)),                    // clickup
+    L_CHORD((KC_O), LALT(LGUI(KC_TAB))),            // overview
+    L_CHORD((KC_SCLN), LGUI(KC_SCLN)),              // obsidian notes
 )

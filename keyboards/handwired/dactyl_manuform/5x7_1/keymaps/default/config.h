@@ -38,6 +38,40 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define LEADER_TREE_CHILD_TIMEOUT 3000 // after a parent's output: ms to press its first child key (0 = until the next key)
 #define LEADER_TREE_NEXT_KEY KC_EQL // in a child window: swap to the next row that matched the same key (only when there is one)
 
+// ============================================================================
+// FEEL — the numbers to play with. Change one, run ./flash. All times in ms.
+// Which key does what: leader_tree.c (the L_WINDOW rows are the knob modes).
+// On the Hyprland side, also at the top of their files: how far one click resizes or moves
+// (STEP, MOVE_STEP in ~/.config/hypr/custom/winmode.lua) and how many columns "even out"
+// makes (COLUMNS in ~/.config/hypr/custom/lib/even.lua).
+// ============================================================================
+// Window mode ends this long after the last click of a knob. Longer = more forgiving,
+// shorter = the knobs scroll again sooner. Any value works; nothing to match in Hyprland.
+#define WINDOW_MODE_TIMEOUT 850
+// ... and this long after you pick a mode but have not turned yet.
+#define WINDOW_MODE_FIRST_TURN 3000
+// Leader letters with a second key behind them (F, then F D) wait this long for it.
+// Too slow to open things: lower it. Rolls come out as the single letter: raise it.
+#define LEADER_ROLL_MS 200
+// The desktop leader is a tap of the left thumb. 1 = this key opens it as well. At 0 the left
+// pinky is only the caps key and the right pinky only the mouse layer.
+#define LEADER_ON_LEFT_PINKY  0
+#define LEADER_ON_RIGHT_PINKY 0
+// Tap or hold, right pinky (leader / mouse layer) and, in window mode, the powerscroll key
+// (flip the split / speed up the knobs): let go sooner than this = tap.
+#define LEADER_MOUSE_TAP 200
+// Steps per click while the powerscroll key is held (1 = no speed-up in that mode).
+#define WINDOW_FAST_RESIZE 10
+#define WINDOW_FAST_NUDGE  1
+#define WINDOW_FAST_SWAP   1
+#define WINDOW_FAST_CARRY  1
+#define WINDOW_FAST_FLIP   1
+// 1 = that knob turns the other way in window mode.
+#define WINDOW_REVERSE_LEFT_KNOB  0
+#define WINDOW_REVERSE_RIGHT_KNOB 0
+// Only if the first click sometimes changes workspace instead: raise it (10 more at a time).
+#define WINDOW_CHORD_SETTLE 20
+
 #define RETRO_TAPPING
 #define RETRO_TAPPING_PER_KEY
 #define HOLD_ON_OTHER_KEY_PRESS

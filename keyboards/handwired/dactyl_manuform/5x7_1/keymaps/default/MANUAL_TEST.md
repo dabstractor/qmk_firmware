@@ -1,6 +1,6 @@
 # Five-minute keyboard check
 
-Run after flashing. **L** = main leader (right thumb, `TD_LEAD_FN`). **T** = left thumb tap.
+Run after flashing. **L** = main leader (right thumb, `TD_LEAD_FN`). **D** = desktop leader.
 Letters are tapped one at a time, within 3 seconds of each other. Clear the line with Ctrl+U between steps.
 Keep `qmk console` open in a second window. Anything that fails: note the step number and its `leader:` lines.
 
@@ -24,15 +24,30 @@ Keep `qmk console` open in a second window. Anything that fails: note the step n
 Step 8: the first `n` has already started nvim when the second arrives. If `nvd ...` lands inside
 nvim instead of the shell, that is the step to report.
 
-## 3. Left thumb
+## 3. Desktop leader (**D** = left thumb tap)
+Use a window you can resize, not the drop-down terminal (it is locked in place).
+
 | # | Press | You should see |
 |---|---|---|
-| 10 | T `r`, then turn a thumb knob | the window resizes; it ends about a second after you stop |
-| 11 | T `s` + knob, T `f` + knob, T `c` + knob | swap, focus, carry to another workspace |
-| 12 | T `t` | a new terminal |
-| 13 | T, wait 4 seconds, `r` | a plain `r` |
-| 14 | T T, then `r` | a plain `r` |
-| 15 | hold the thumb, `a` | `A` |
+| 10 | D, turn the left knob, then the right one | wider / narrower, then taller / shorter |
+| 11 | stop for a second, turn again | ordinary scrolling |
+| 12 | D `X`, turn | swaps with its neighbour (floating: moves) |
+| 13 | D `C`, turn one click | the window goes to the next workspace, and you with it |
+| 14 | D `V`, turn; then D `]`, turn | flips through all windows; then only this app's |
+| 15 | D, turn, `X`, keep turning | resize becomes swap without starting over |
+| 15z | D, tap the powerscroll key; then D, turn, tap it, turn | the split flips; the second time you can keep resizing |
+| 15w | three windows on one side, a big one on the other: D `[` | an even 2x2; the same window still has the focus |
+| 15x | D `Z`, turn one click | the window moves over and the others make room |
+| 15y | D, turn, then `C`, `X`, `V`, `Z` between turns | carry, swap, flip, nudge; the same key twice goes back to resize |
+| 15a | D, turn, then type `h` at once | an `h`; the knob scrolls again |
+| 15b | D `F`; then D, roll `F` `D` | fullscreen after a blink; then float / tile |
+| 15c | D `Q`, wait 4 seconds | nothing closes (`Q` `Q` does) |
+| 15d | D `C` `C`, twice | calculator in, calculator away |
+| 15e | D D, then `t` | a plain `t` |
+| 15f | tap the left pinky, then the right one, then `t` | a plain `t`; held, the right one is the mouse layer |
+| 15g | hold the left thumb, `a` | `A` |
+
+If 10 changes the workspace instead of the size, raise `WINDOW_CHORD_SETTLE` in `config.h`.
 
 ## 4. Caps (type into a scratch buffer)
 | # | Press | You should see |

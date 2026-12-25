@@ -9,6 +9,12 @@ bool process_record_super_leader(uint16_t keycode, keyrecord_t* record);
 void housekeeping_task_super_leader(void);
 
 // The engine's introspected table (super_leader.def) is a stub in firmware too.
+#ifndef LEADER_REAL_WINDOW_MODE  // test_window_mode.c drives the real one and a base layer
+static uint8_t window_started;
+void window_mode_start(void* mode) { window_started = (uint8_t)(uintptr_t)mode; }
+void window_mode_task(void) {}
+uint16_t keymap_key_to_keycode(uint8_t layer, keypos_t key) { (void)layer; (void)key; return KC_NO; }
+#endif
 uint16_t                 super_leader_sequence_count(void) { return 0; }
 super_leader_sequence_t* super_leader_sequence_get(uint16_t index) { (void)index; return NULL; }
 
@@ -122,9 +128,11 @@ void send_string_P(const char* s) {
 }
 
 void send_string(const char* s) { send_string_P(s); }
+#ifndef LEADER_REAL_WINDOW_MODE
 static uint16_t last_chord;  // tap_code16(): what L_CHORD rows send
 static int      chords;
 void tap_code16(uint16_t keycode) { last_chord = keycode; ++chords; }
+#endif
 
 // Same trampolines as custom_keycodes.c.
 void leader_call_keycode_handler(void* user_data) { ((keycode_handler_t)user_data)(0, NULL); }

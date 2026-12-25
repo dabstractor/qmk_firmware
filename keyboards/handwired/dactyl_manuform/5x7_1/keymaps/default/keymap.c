@@ -35,7 +35,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         MS_BTN2,  KC_6,  KC_7,   KC_8,     KC_9,    KC_0,              KC_DEL,
         MS_BTN1,  KC_Y,  KC_U,   KC_I,     KC_O,    KC_P,              KC_BSLS,
         KC_UP,    KC_H,  KC_J,   KC_K,     KC_L,    KC_SCLN,           KC_QUOT,
-        KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           MO(_MOUSE),
+        KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           LEADER_MOUSE,
                                  KC_MINS,  KC_EQL,  POWERSCROLL_HOLD,  KC_TAB,
         RCTL_T(KC_SPC),   THUMB_ENTER,
         RGUI_T(KC_BSPC),  KC_RALT,
@@ -418,7 +418,7 @@ DEFINE_ENCODER_PAIRS({ });
 #define CUSTOM_MOD_TAPS(X)                        \
     X(TERM_TOGGLE,       KC_LGUI, term_toggle, CMT_SET(.speculative = CMT_ON)) /* WM key — GUI report from key-down */ \
     X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
-    X(THUMB_DESKTOP,     KC_LSFT, leader_start_desktop, CMT_SET(.caps_drop = CMT_ON)) \
+    X(THUMB_DESKTOP,     KC_LSFT, desktop_leader, CMT_SET(.caps_drop = CMT_ON)) \
     X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
     X(BROWSER_URL_BAR,   KC_LCTL, browser_url_bar)  \
     X(TAB_EXTRACT,       KC_RALT, tab_extract_combine) \
@@ -448,6 +448,7 @@ DEFINE_ENCODER_PAIRS({ });
 #include "./per_key_settings.c"
 #include "./caps_keys.c"
 #include "./leader_tree.c"
+#include "./window_mode.c"
 
 // Plain custom keys (no hold side). Custom mod-taps live in CUSTOM_MOD_TAPS
 // above — their tap handler is part of that row, not a second table here.
@@ -494,9 +495,10 @@ extern void check_vim_lazy_insert(void);
 // keymap only when it settles, long after it was pressed). The custom tap/hold
 // machinery settles its pending keys on a partner press right here, and a
 // key opted into .caps_escape notes whether Caps Lock is on at its press.
-// Never consumes: QMK processes the record as usual.
+// Only window mode consumes anything here: the knobs and its own keys while it is on.
 bool pre_process_record_kb(uint16_t keycode, keyrecord_t *record) {
     custom_mod_tap_observe(keycode, record);
+    if (window_mode_pre_process(keycode, record)) return false;
     return pre_process_record_user(keycode, record); // keep the rest of the pre-process chain
 }
 
@@ -526,6 +528,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (custom_mod_tap_process_early(keycode, record)) return false;
 
     if (caps_keys_process(keycode, record)) return false;
+    if (leader_mouse_process(keycode, record)) return false;
 
     if (!process_vim_mode(keycode, record)) return false;
 
