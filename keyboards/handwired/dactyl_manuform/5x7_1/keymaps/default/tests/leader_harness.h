@@ -13,6 +13,7 @@ void housekeeping_task_super_leader(void);
 static uint8_t window_started;
 void window_mode_start(void* mode) { window_started = (uint8_t)(uintptr_t)mode; }
 void window_mode_task(void) {}
+void key_hints_task(void) {}  // test_key_hints.c drives the real one
 uint16_t keymap_key_to_keycode(uint8_t layer, keypos_t key) { (void)layer; (void)key; return KC_NO; }
 #endif
 uint16_t                 super_leader_sequence_count(void) { return 0; }

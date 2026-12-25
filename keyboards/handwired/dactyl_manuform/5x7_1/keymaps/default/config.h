@@ -72,6 +72,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // Only if the first click sometimes changes workspace instead: raise it (10 more at a time).
 #define WINDOW_CHORD_SETTLE 20
 
+// Room for 1 KB of console text (default: 128 bytes). While something reads the console (the key
+// hints always do), a print that does not fit makes the board wait for USB, and one key press
+// prints more than 128 bytes before it is even handled.
+#define CONSOLE_IN_CAPACITY 32
+
 #define RETRO_TAPPING
 #define RETRO_TAPPING_PER_KEY
 #define HOLD_ON_OTHER_KEY_PRESS

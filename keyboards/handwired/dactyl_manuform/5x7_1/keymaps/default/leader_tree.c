@@ -426,42 +426,51 @@ LEADER_LAYERS(
 //   L_CHORD((keys), chord)               instant
 //   L_ROLL((keys), chord, (children))    waits a moment for a second key
 //   L_WINDOW((keys), WIN_...)            what the knobs do next
+// The comment beside a row is its label on screen (key_hints.py): say what the key does, in a few
+// words. (What stands in brackets is only for reading here.) A row without one fails the tests.
 
 LEADER_NAMESPACE(desktop,
     // ---- left hand: windows ----
     // What the knobs do. The same keys work straight after the leader and in the middle of
     // turning, where pressing one twice goes back to resize. Only the four columns the
     // fingers rest on, and the two rows nearest the thumb.
-    L_WINDOW((KC_Z), WIN_NUDGE),                    // pinky:  nudge over, like dragging it there
-    L_WINDOW((KC_X), WIN_SWAP),                     // ring:   swap (tiled) / move (floating)
-    L_WINDOW((KC_C), WIN_CARRY, (                   // middle: carry to another workspace
-        L_CHORD((KC_C), LGUI(KC_C)),                //   again, before any turn: calculator
+    // What each knob does, for the screen; one line per mode:
+    //   WIN_RESIZE    left knob: width                        right knob: height
+    //   WIN_NUDGE     left knob: left / right                 right knob: up / down
+    //   WIN_SWAP      left knob: left / right                 right knob: up / down
+    //   WIN_CARRY     left knob: previous / next workspace    right knob: previous / next workspace
+    //   WIN_FLIP      left knob: back / forward               right knob: back / forward
+    //   WIN_FLIP_APP  left knob: back / forward               right knob: back / forward
+    L_WINDOW((KC_Z), WIN_NUDGE),                    // nudge over (pinky; like dragging it there)
+    L_WINDOW((KC_X), WIN_SWAP),                     // swap places (ring; a floating window moves)
+    L_WINDOW((KC_C), WIN_CARRY, (                   // carry to a workspace (middle)
+        L_CHORD((KC_C), LGUI(KC_C)),                //   calculator (again, before any turn)
     )),
-    L_WINDOW((KC_V), WIN_FLIP, (                    // index:  flip through windows
-        L_CHORD((KC_V), LGUI(KC_V)),                //   again, before any turn: limoni
+    L_WINDOW((KC_V), WIN_FLIP, (                    // flip through windows (index)
+        L_CHORD((KC_V), LGUI(KC_V)),                //   limoni (again, before any turn)
     )),
-    L_WINDOW((KC_RBRC), WIN_FLIP_APP),              // middle, below C: flip, this app's windows only
+    L_WINDOW((KC_RBRC), WIN_FLIP_APP),              // flip, this app only (middle, below C)
     // ... and once, no knob:
-    L_WINDOW((KC_LBRC), WIN_EVEN),                  // ring, below X: even out the whole screen
-    L_WINDOW((POWERSCROLL_HOLD), WIN_SPLIT),        // tap it: flip the split direction (held, it still speeds up the knobs)
-    L_WINDOW((KC_EQL), WIN_EVEN),                   // the same two where vim and tmux have them
-    L_WINDOW((KC_BSLS), WIN_SPLIT),                 // flip the split direction (once, no knob)
+    L_WINDOW((KC_LBRC), WIN_EVEN),                  // even out the screen (ring, below X)
+    L_WINDOW((POWERSCROLL_HOLD), WIN_SPLIT),        // flip the split (tap it; held, it still speeds up the knobs)
+    L_WINDOW((KC_EQL), WIN_EVEN),                   // even out the screen (these two: where vim and tmux have them)
+    L_WINDOW((KC_BSLS), WIN_SPLIT),                 // flip the split (once, no knob)
     L_ROLL((KC_F), LGUI(KC_F), (                    // fullscreen
         L_CHORD((KC_F), LALT(LGUI(KC_F))),          //   maximize
         L_CHORD((KC_D), LALT(LGUI(KC_SPC))),        //   float / tile
     )),
     L_ROLL((KC_S), LCTL(LGUI(KC_S)), (              // scratchpad: show / hide
         L_CHORD((KC_S), LALT(LGUI(KC_S))),          //   send this window there
-        L_CHORD((KC_D), LCTL(LALT(LGUI(KC_S)))),    //   ... and go with it
+        L_CHORD((KC_D), LCTL(LALT(LGUI(KC_S)))),    //   send it there, go with it
     )),
-    L_STR((KC_Q), "", (                             // nothing by itself
+    L_STR((KC_Q), "", (                             // close: press it twice (nothing by itself)
         L_CHORD((KC_Q), LGUI(KC_Q)),                //   close
     )),
     // The number row: workspaces of this group, as with Super.
-    L_CHORD((KC_1), LGUI(KC_1)), L_CHORD((KC_2), LGUI(KC_2)), L_CHORD((KC_3), LGUI(KC_3)),
-    L_CHORD((KC_4), LGUI(KC_4)), L_CHORD((KC_5), LGUI(KC_5)), L_CHORD((KC_6), LGUI(KC_6)),
-    L_CHORD((KC_7), LGUI(KC_7)), L_CHORD((KC_8), LGUI(KC_8)), L_CHORD((KC_9), LGUI(KC_9)),
-    L_CHORD((KC_0), LGUI(KC_0)),
+    L_CHORD((KC_1), LGUI(KC_1)), L_CHORD((KC_2), LGUI(KC_2)), L_CHORD((KC_3), LGUI(KC_3)), // workspace
+    L_CHORD((KC_4), LGUI(KC_4)), L_CHORD((KC_5), LGUI(KC_5)), L_CHORD((KC_6), LGUI(KC_6)), // workspace
+    L_CHORD((KC_7), LGUI(KC_7)), L_CHORD((KC_8), LGUI(KC_8)), L_CHORD((KC_9), LGUI(KC_9)), // workspace
+    L_CHORD((KC_0), LGUI(KC_0)), // workspace
 
     // ---- left hand: things ----
     L_CHORD((KC_T), LALT(LGUI(KC_T))),              // new terminal
@@ -482,7 +491,7 @@ LEADER_NAMESPACE(desktop,
         L_CHORD((KC_S), LALT(LGUI(KC_A))),          //   chatgpt, other profile
         L_CHORD((KC_D), LCTL(LALT(LGUI(KC_A)))),    //   ai studio
     )),
-    L_CHORD((THUMB_ENTER), LGUI(KC_ENT)),           // clipboard history: slam the right thumb
+    L_CHORD((THUMB_ENTER), LGUI(KC_ENT)),           // clipboard history (slam the right thumb)
 
     // ---- right hand: the letters Super already uses ----
     L_ROLL((KC_P), LGUI(KC_P), (                    // brave

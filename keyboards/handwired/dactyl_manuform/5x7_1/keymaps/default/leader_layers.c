@@ -78,6 +78,7 @@
 #include "./layers.c"
 #ifdef CONSOLE_ENABLE
 #include "print.h"
+void key_hints_task(void);
 #endif
 
 #ifndef LEADER_TREE_CHILD_TIMEOUT
@@ -753,6 +754,9 @@ void housekeeping_task_user(void) {
         leader_send_late();
     }
     window_mode_task();
+#ifdef CONSOLE_ENABLE
+    key_hints_task(); // last: it reports what the scan ended with (key_hints.c)
+#endif
 }
 
 // Remember where the last physical key went down, so a parent's tapped L_KEY

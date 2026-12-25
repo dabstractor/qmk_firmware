@@ -449,6 +449,7 @@ DEFINE_ENCODER_PAIRS({ });
 #include "./caps_keys.c"
 #include "./leader_tree.c"
 #include "./window_mode.c"
+#include "./key_hints.c"
 
 // Plain custom keys (no hold side). Custom mod-taps live in CUSTOM_MOD_TAPS
 // above — their tap handler is part of that row, not a second table here.

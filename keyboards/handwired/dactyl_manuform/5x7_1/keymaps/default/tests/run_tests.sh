@@ -126,6 +126,14 @@ cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -D
 # The same with every preference changed: they are preferences, not assumptions.
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_WINDOW_MODE -DOTHER_FEEL -I"$TMP" -o "$TMP/test_window_feel" test_window_mode.c "$TMP/super_leader.o"
 "$TMP/test_window_feel"
+# The on-screen key hints: the lines the board prints, with all of the above once more on top.
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_WINDOW_MODE -DCONSOLE_ENABLE -I"$TMP" -o "$TMP/test_key_hints" test_key_hints.c "$TMP/super_leader.o"
+"$TMP/test_key_hints"
+cc "${LEADER_CFLAGS[@]}" -c ../key_hints.c -o "$TMP/key_hints_off.o"
+[ -z "$(nm "$TMP/key_hints_off.o")" ] || { echo "FAIL: key_hints.c is not empty without CONSOLE_ENABLE"; exit 1; }
+# Every desktop row has a label for them, and a missing one is an error.
+python3 -B ../key_hints.py
+python3 -B test_key_hints.py -q
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"
 "$TMP/test_leader_tree"
 # Every sequence with the text it leaves on screen: LEADER_DUMP=1 ./run_tests.sh
