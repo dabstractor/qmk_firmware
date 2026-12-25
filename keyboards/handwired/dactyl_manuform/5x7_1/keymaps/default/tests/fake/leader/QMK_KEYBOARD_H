@@ -60,12 +60,14 @@ static inline uint16_t get_tap_keycode(uint16_t keycode) { return keycode; }
 #define X_BSPC "\x2a"
 #define X_ENTER "\x28"
 #define X_TAB "\x2b"
+#define X_ESC "\x29"
 #define X_LEFT "\x50"
 #define X_RIGHT "\x4f"
 #define SS_TAP(keycode) "\1\1" keycode
 #define X_LCTL "\xe0"
 #define SS_DOWN(keycode) "\1\2" keycode
 #define SS_UP(keycode) "\1\3" keycode
+#define SS_LSFT(string) SS_DOWN("\xe1") string SS_UP("\xe1")
 #define SS_LCTL(string) SS_DOWN(X_LCTL) string SS_UP(X_LCTL)
 
 // ---- key records --------------------------------------------------------------

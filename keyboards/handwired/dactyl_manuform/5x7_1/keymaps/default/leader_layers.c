@@ -76,6 +76,9 @@
 #include "notifier.h"   // qmk_notifier: the focused window, for L_APP blocks
 #include "custom_keycodes.h"
 #include "./layers.c"
+#ifdef CONSOLE_ENABLE
+#include "print.h"
+#endif
 
 #ifndef LEADER_TREE_CHILD_TIMEOUT
 #error "Define LEADER_TREE_CHILD_TIMEOUT in config.h: ms to press the first child key after a parent (0 = until the next key)."
@@ -127,6 +130,21 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 // replaying a space as its stand-in "\s".
 #define L_BOL SS_LCTL("a")
 #define L_EOL SS_LCTL("e")
+
+// L_WORD_B / L_WORD_E: vim's B and E: to the start / just past the end of the
+// space-separated word, whatever it is.
+//   L_STR((KC_P3), L_WORD_B "http://" L_WORD_E ":80")   // 10.0.0.1 -> http://10.0.0.1:80
+// On text this sequence typed, the edit is worked out here (leader_resolve_text) and only
+// the result is typed, so it works in every app. End such a string with L_WORD_E.
+// On any other text the keys themselves go out: Ctrl+Shift+Left/Right, which zsh binds
+// (~/.config/zsh/keybindings.zsh) and a browser would take as "select a word".
+#define L_WORD_B SS_LCTL(SS_LSFT(SS_TAP(X_LEFT)))
+#define L_WORD_E SS_LCTL(SS_LSFT(SS_TAP(X_RIGHT)))
+
+// L_UNPICK: close the completion picker a parent's "\t" opened, then edit the line.
+//   L_STR((KC_U), L_UNPICK L_BSPC(4) "ubular")   // under "tmux-\t": -> tubular
+// Ctrl-G, not Escape: fzf reads Escape + Backspace as Alt-Backspace and loses keys.
+#define L_UNPICK SS_LCTL("g")
 
 // zk-kb number codegen: single digit 0 = !-10, 1-9 = !-N (:N variant for 1);
 // two digits 0X = !-10:X, NX = !-N:X. L_ZK_ALL expands to all 110 entries,
@@ -190,7 +208,9 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 // pattern_ — a class glob, or WT(class, title) for one window of it; the same
 // strings DEFINE_SERIAL_LAYERS uses (serial_command.c). No layer is spent. Sits
 // in LEADER_LAYERS beside the L_LAYER blocks. At least one entry: an empty block
-// would be silently dead.
+// would be silently dead. Write the title as you see it: the notifier drops every
+// non-ASCII character from titles, and leader_app_matches drops them here too. Each
+// block's match or miss is printed to the console whenever the focused window changes.
 #define L_APP(pattern_, first_, ...)                                                             \
     { .keys = NULL, .app = (pattern_), .kids = L_KIDS_(first_, __VA_ARGS__),                    \
       .kid_count = L_KIDS_N_(first_, __VA_ARGS__) }
@@ -348,21 +368,33 @@ static void leader_send_string(void* user_data) {
 // is unknowable: a handler, a keycode, a control key, or an erase past the start.
 static bool leader_resolve_text(const char* from, const leader_node_t* node, char* to) {
     if (node->output.fn != leader_send_string) return false;
-    size_t n = strlen(from);
+    size_t n  = strlen(from);
+    size_t at = n;  // the cursor; only L_WORD_B / L_WORD_E move it off the end
     memcpy(to, from, n + 1);
     const char* str = node->output.param.user_data;
     for (char c; (c = (char)pgm_read_byte(str)) != '\0'; ++str) {
-        if (c == '\b') {
-            if (n == 0) return false;
-            to[--n] = '\0';
+        if (strncmp(str, L_WORD_B, sizeof(L_WORD_B) - 1) == 0) {
+            while (at > 0 && to[at - 1] == ' ') --at;
+            while (at > 0 && to[at - 1] != ' ') --at;
+            str += sizeof(L_WORD_B) - 2;
+        } else if (strncmp(str, L_WORD_E, sizeof(L_WORD_E) - 1) == 0) {
+            while (at < n && to[at] == ' ') ++at;
+            while (at < n && to[at] != ' ') ++at;
+            str += sizeof(L_WORD_E) - 2;
+        } else if (c == '\b') {
+            if (at == 0) return false;
+            memmove(&to[at - 1], &to[at], n - at + 1);
+            --at;
+            --n;
         } else if (c < ' ' || c > '~' || n + 1 >= LEADER_TEXT_MAX) {
             return false;
         } else {
-            to[n++] = c;
-            to[n]   = '\0';
+            memmove(&to[at + 1], &to[at], n - at + 1);
+            to[at++] = c;
+            ++n;
         }
     }
-    return true;
+    return at == n;  // a line is retyped from its end, so the cursor has to finish there
 }
 
 // Make the line read `want`, retyping only what differs from what is there.
@@ -528,6 +560,51 @@ static bool leader_block_is_titled(const leader_node_t* row) {
 // that key was resolved on.
 static layer_state_t leader_live_layers(void) { return layer_state | default_layer_state; }
 
+// Does an L_APP pattern fit the focused window? The notifier strips non-ASCII from the
+// title it stores ("terminal · x" arrives as "terminal  x"), so the pattern loses the
+// same characters first. Without this a pattern copied from a title never matches.
+static bool leader_app_matches(const char* pattern, const char* ctx) {
+    static char ascii[256];
+    size_t      n = 0;
+    for (; *pattern != '\0'; ++pattern) {
+        if ((uint8_t)*pattern >= 0x80) continue;
+        if (n + 1 >= sizeof ascii) return false;
+        ascii[n++] = *pattern;
+    }
+    ascii[n] = '\0';
+    return match_pattern(ascii, ctx, false);
+}
+
+#ifdef CONSOLE_ENABLE
+// The notifier's group separator, shown as '|' like its own log lines do. ASCII only:
+// one other byte (the "·" in a pattern) kills `qmk console` with a UnicodeDecodeError.
+static void leader_log_window(const char* s) {
+    for (; *s != '\0'; ++s) {
+        if ((uint8_t)*s < 0x80) uprintf("%c", *s == GS_DELIMITER[0] ? '|' : *s);
+    }
+}
+// One line per top-level L_APP block, each time the host reports a different window.
+static void leader_log_apps(void) {
+    static char       last[256];
+    const char* const ctx = notifier_current_context();
+    if (strncmp(last, ctx, sizeof last - 1) == 0) return;
+    strncpy(last, ctx, sizeof last - 1);
+    bool any = false;
+    for (uint8_t i = 0; i < leader_layer_rows_count; ++i) {
+        const char* const app = leader_layer_rows[i].app;
+        if (app == NULL) continue;
+        const bool hit = ctx[0] != '\0' && leader_app_matches(app, ctx);
+        any |= hit;
+        uprintf("leader: %s ", hit ? "Matched message" : "Did not match message");
+        leader_log_window(ctx);
+        uprintf(" on L_APP: ");
+        leader_log_window(app);
+        uprintf("\n");
+    }
+    if (!any) uprintf("leader: no L_APP block is active\n");
+}
+#endif
+
 // One key against one row; a match joins found[], and past the limit the lowest goes.
 typedef struct {
     const uint16_t* seq;
@@ -571,7 +648,7 @@ static void leader_scan_table(leader_scan_t* scan, uint8_t table, layer_state_t 
     for (uint8_t titled = 0; titled < 2; ++titled) {
         for (uint8_t i = 0; i < count; ++i) {
             if (rows[i].app != NULL && leader_block_is_titled(&rows[i]) == (titled != 0) &&
-                match_pattern(rows[i].app, ctx, false)) {
+                leader_app_matches(rows[i].app, ctx)) {
                 leader_scan_block(scan, &rows[i], table);
             }
         }
@@ -622,6 +699,9 @@ void super_leader_end_user(bool successful_match) {
 // Timeout of a child window, and of a namespace. The engine's own timer never fires
 // here: no key has been typed yet. The main trunk waits as long as you like.
 void housekeeping_task_user(void) {
+#ifdef CONSOLE_ENABLE
+    leader_log_apps();
+#endif
     if ((in_window || active_rows != leader_seqs_global) && !first_key_seen && deadline != 0 && super_leader_sequence_active() &&
         timer_expired(timer_read(), deadline)) {
         super_leader_cancel();

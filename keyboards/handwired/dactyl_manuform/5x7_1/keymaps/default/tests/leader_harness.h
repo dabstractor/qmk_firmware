@@ -21,10 +21,11 @@ static uint8_t       rmods, omods;
 layer_state_t layer_state = 1u << _QWERTY;
 layer_state_t default_layer_state = 1u << _QWERTY;
 #include <ctype.h>
+static const char* host_ctx = "";
+#ifndef LEADER_REAL_NOTIFIER  // test_leader_windows.c links the real one
 // Host stand-ins for the two qmk_notifier functions leader_layers.c calls. The
 // real matcher has its own module tests; this is just enough glob (^, $, *, and
 // the GS class/title split) to prove the right tier is consulted.
-static const char* host_ctx = "";
 const char*       notifier_current_context(void) { return host_ctx; }
 static bool glob_tail(const char* p, const char* s, bool anchor_end) {
     if (*p == '\0') return !anchor_end || *s == '\0';
@@ -62,6 +63,7 @@ bool match_pattern(const char* pattern, const char* message, bool case_sensitive
     strcpy(pt, pd + 1);
     return glob1(pc, cls) && glob1(pt, md + 1);
 }
+#endif
 static char          out[4096];
 static char          ev[128][8];
 static int           ev_n;

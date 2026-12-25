@@ -25,7 +25,7 @@
 //   L_FN((keys), handler)     any handler by name (declare in custom_keycodes.h)
 //   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
 //   L_BOL / L_EOL             line start / line end (Ctrl-A / Ctrl-E) inside a string
-//   L_OPEN() / NV()           child row: \ opens the path the parent typed, in nvim
+//   NV()                      child row: N opens the path the parent typed in nvim, N N in neovide
 //   LEADER_BRANCH(name, ...)  a child list with a name; L_GRAFT((keys), "text", name) hangs it anywhere
 //   L_LAYER / L_APP           also work inside a child list, for "the same, except here"
 //
@@ -33,13 +33,14 @@
 // them stay reachable. = swaps to the next row that matched (LEADER_TREE_NEXT_KEY, config.h).
 // ============================================================================
 
-// Open what the parent typed: \ under any path. Not a letter, so letters stay names of
-// places; not Enter or Tab, because `cd <path>` Enter and zsh completion need those.
+// NV() on a path: N opens it in nvim, N N in neovide. Inside neovide, N opens it right there.
+// \ does the same as one N, and also works in lists where N is the name of a place.
 #define L_OPEN() L_LAYER(_TERMINAL, L_STR((KC_BSLS), L_BOL "nv " L_EOL "\n")), \
                  L_LAYER(_NEOVIM, L_STR((KC_BSLS), "\n"))
-#define NV()     L_OPEN()
-// The same in neovide, on N.
 #define NVD()    L_STR((KC_N), L_BOL "nvd " L_EOL "\n")
+#define NV()     L_STR((KC_N), L_BOL "nv " L_EOL "\n", (NVD())), \
+                 L_LAYER(_NEOVIM, L_STR((KC_N), "\n")), \
+                 L_OPEN()
 
 // ---- Places: child lists used in more than one spot, each written once. ----------------
 
@@ -99,7 +100,9 @@ LEADER_BRANCH(config_dir,
     )),
     L_STR((KC_T), "tmux/", (
         L_STR((KC_P), "plugins/", (
-            L_STR((KC_T), "tmux-\t"),
+            L_STR((KC_T), "tmux-\t", (          // opens the picker
+                L_LAYER(_TERMINAL, L_STR((KC_U), L_UNPICK L_BSPC(4) "ubular")),
+            )),
         )),
         NVD(),
     )),
@@ -159,6 +162,12 @@ LEADER_BRANCH(projects_dir,
     L_STR((KC_W), "weave/"),
 )
 
+// What ./ offers in the two folders that have a flash script.
+LEADER_BRANCH(flash_dir,
+    L_STR((KC_F), "flash\n"),
+    L_STR((KC_SLSH), "flash\n"),
+)
+
 LEADER_GLOBAL(
     L_FN((KC_SPC), clear_all_options),
     L_KEY((KC_F14, KC_F14, KC_F14), TG(_GAMING)),
@@ -172,10 +181,10 @@ LEADER_GLOBAL(
     L_STR((KC_SLSH, KC_DOT, KC_COMM, KC_M), L_PW(CAMACHOPW)),
     L_STR((KC_D), "~/Downloads/"),
     L_STR((KC_P1), "192.168.1.221", (
-        L_STR((KC_P3), ":39410"  ),
+        L_STR((KC_P3), L_WORD_B "http://" L_WORD_E ":39410"),
     )),
     L_STR((KC_P2), "192.168.1.232", (
-        L_STR((KC_P3), ":39410"),
+        L_STR((KC_P3), L_WORD_B "http://" L_WORD_E ":39410"),
     )),
     L_GRAFT((KC_P), "~/projects/", projects_dir),
 )
@@ -213,7 +222,7 @@ LEADER_LAYERS(
                         L_STR((KC_O), L_BSPC(7) "soft-close", (NV())),
                         L_STR((KC_E), L_BSPC(7) "session-history", (NV())),
                     )),
-                    L_STR((KC_U), L_BSPC(4) "ubular"),
+                    L_STR((KC_U), SS_TAP(X_ESC) L_BSPC(4) "ubular"),
                 )),
                 L_STR((KC_E), "edumacator/"),
                 L_STR((KC_M), "mulletware/", (
@@ -369,16 +378,16 @@ LEADER_LAYERS(
     ),
 
 
-    L_APP(WT("tty$", "terminal . ~p/qmk_firmware/keyboards/handwired/dactyl_manuform/5x7_1"),
+    L_APP(WT("tty$", "terminal · ~p/qmk_firmware/keyboards/handwired/dactyl_manuform/5x7_1$"),
         L_STR((KC_C), "c", (
             L_STR((KC_D), "d", (
                 L_STR((KC_DOT), "....."),
             )),
         )),
-        L_STR((KC_DOT), "./", (            // merges with _TERMINAL's . row
-            L_STR((KC_F), "flash\n"),
-            L_STR((KC_SLSH), "flash\n"),
-        )),
+        L_GRAFT((KC_DOT), "./", flash_dir),            // merges with _TERMINAL's . row
+    ),
+    L_APP(WT("tty$", "^terminal · ~p/qmk_firmware$"),  // $ = this folder only, nothing below it
+        L_GRAFT((KC_DOT), "./", flash_dir),
     ),
 
     L_APP(WT("tty$", "terminal - ssh · merika"),                 // inside the merika session

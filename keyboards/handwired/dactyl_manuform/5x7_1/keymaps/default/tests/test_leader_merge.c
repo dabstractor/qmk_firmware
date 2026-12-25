@@ -114,6 +114,26 @@ int main(void) {
         CHECK(ev_n == 2);
     }
 
+    // L_WORD_B / L_WORD_E: edits of the last space-separated word, worked out on known text.
+    {
+        static const struct { const char *from, *str, *to; } words[] = {
+            {"10.0.0.1", L_WORD_B "http://" L_WORD_E, "http://10.0.0.1"},
+            {"curl -s 10.0.0.1", L_WORD_B "http://" L_WORD_E ":80", "curl -s http://10.0.0.1:80"},
+            {"a bb  ", L_WORD_B "x" L_WORD_E, NULL},                 // would leave the cursor before the spaces
+            {"a bb cc", L_WORD_B L_WORD_B "x" L_WORD_E L_WORD_E, "a xbb cc"},
+            {"a bb", L_WORD_B "\b-" L_WORD_E, "a-bb"},
+            {"", L_WORD_B "x" L_WORD_E, "x"},
+            {"a", L_WORD_B "\b" L_WORD_E, NULL},                     // erases past the start
+            {"a", L_WORD_B "x", NULL},                               // cursor not back at the end
+        };
+        for (size_t i = 0; i < sizeof words / sizeof words[0]; ++i) {
+            const leader_node_t node = { .output = LEADER_STR(words[i].str) };
+            char                to[LEADER_TEXT_MAX];
+            const bool          ok = leader_resolve_text(words[i].from, &node, to);
+            CHECK(ok == (words[i].to != NULL));
+            if (ok) CHECK(strcmp(to, words[i].to) == 0);
+        }
+    }
     // L_CHORD: exactly that chord, once, at the first level and below; then it is over.
     chords = 0;
     reset_all(); leader_start_DESK(1, NULL); CHECK(!press(KC_C)); feed(KC_C, false);

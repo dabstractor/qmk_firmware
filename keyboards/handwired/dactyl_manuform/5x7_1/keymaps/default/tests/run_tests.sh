@@ -111,6 +111,11 @@ LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -
 grep -v '^#include' ../leader_tree.c > "$TMP/leader_tables.inc"
 grep -q '^LEADER_LAYERS(' "$TMP/leader_tables.inc" || { echo "no LEADER_LAYERS( in leader_tree.c"; exit 1; }
 cc "${LEADER_CFLAGS[@]}" -Wno-unused-parameter -c "$LEADER_ENGINE/super_leader.c" -o "$TMP/super_leader.o"
+# The real tables against the real notifier: raw HID packets in, leader keys, text out.
+NOTIFIER=../../../../../../../modules/dabstractor/qmk_notifier
+cc -std=c11 -w '-DQMK_KEYBOARD_H="qmk_keyboard_stub.h"' -I"$NOTIFIER/qmk_stubs" -I"$NOTIFIER" -c "$NOTIFIER/notifier.c" -o "$TMP/notifier.o"
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -DLEADER_REAL_NOTIFIER -DCONSOLE_ENABLE -I"$TMP" -o "$TMP/test_leader_windows" test_leader_windows.c "$TMP/super_leader.o" "$TMP/notifier.o"
+"$TMP/test_leader_windows"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"
 "$TMP/test_leader_tree"
 # Every sequence with the text it leaves on screen: LEADER_DUMP=1 ./run_tests.sh
