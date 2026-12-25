@@ -63,18 +63,39 @@ LEADER_BRANCH(zsh_dir,
     L_STR((KC_S), "sudo.zsh", (NV())),
     L_STR((KC_V), "vars.zsh", (NV())),
 )
+LEADER_BRANCH(agent_sessions,
+    L_STR((KC_S), "sessions/", (
+        L_STR((KC_E), L_BSPC(7) "ttings.json"),
+        NV(),
+    )),
+    L_STR((KC_H), "history.jsonl", (NV())),
+    NVD(),
+)
+
+// ~/projects/qmk_firmware/
+LEADER_BRANCH(dactyl_manuform,
+    L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
+        L_STR((KC_K), "keymaps/default/", (
+            L_STR((KC_K), "keymap.c", (
+                L_STR((KC_J), L_BSPC(1) "json", (NV())),
+                NV(),
+            )),
+        )),
+    )),
+    L_STR((KC_F), L_BSPC(10) "-field-kit/"),
+    L_STR((KC_N), L_BSPC(10) "-notifier/", (
+        L_STR((KC_MINS), L_BSPC(10) "_notifier/"),
+        NV(),
+    )),
+    L_STR((KC_O), L_BSPC(10) "onnect/"),
+    L_STR((KC_S), L_BSPC(10) "-skill/"),
+    L_STR((KC_V), L_BSPC(10) "-vim/"),
+)
 
 // ~/.config/
 LEADER_BRANCH(config_dir,
     L_STR((KC_A), "alacritty/"),
-    L_STR((KC_C), "claude-code-lite/", (
-        L_STR((KC_S), "settings.json", (
-            L_STR((KC_E), L_BSPC(11) "ssions/"),
-            NV(),
-        )),
-        L_STR((KC_H), "history.jsonl", (NV())),
-        NV(),
-    )),
+    L_GRAFT((KC_C), "claude-code-lite/", agent_sessions),
     L_STR((KC_G), "glaude/", (NV())),
     L_STR((KC_H), "hypr/", (NV())),
     L_STR((KC_I), "imv/imv_config", (NV())),
@@ -122,6 +143,9 @@ LEADER_BRANCH(projects_dir,
         )),
         L_STR((KC_S), L_BSPC(10) "sset-sandbox/staffily/"),
     )),
+    L_STR((KC_F), "formality/", (
+        L_STR((KC_F), "\b-feature/"),
+    )),
     L_STR((KC_H), "ha", (
         L_STR((KC_C), "ck"),
         L_STR((KC_P), "pax"),
@@ -134,24 +158,7 @@ LEADER_BRANCH(projects_dir,
         L_STR((KC_F), "file-injector/"),
         L_STR((KC_M), "mulligan/"),
     )),
-    L_STR((KC_Q), "qmk_firmware/", (
-        L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
-            L_STR((KC_K), "keymaps/default/", (
-                L_STR((KC_K), "keymap.c", (
-                    L_STR((KC_J), L_BSPC(1) "json", (NV())),
-                    NV(),
-                )),
-            )),
-        )),
-        L_STR((KC_F), L_BSPC(10) "-field-kit/"),
-        L_STR((KC_N), L_BSPC(10) "-notifier/", (
-            L_STR((KC_MINS), L_BSPC(10) "_notifier/"),
-            NV(),
-        )),
-        L_STR((KC_O), L_BSPC(10) "onnect/"),
-        L_STR((KC_S), L_BSPC(10) "-skill/"),
-        L_STR((KC_V), L_BSPC(10) "-vim/"),
-    )),
+    L_GRAFT((KC_Q), "qmk_firmware/", dactyl_manuform),
     L_STR((KC_S), "staffily/", (
         L_STR((KC_B), "\b-boilerplate/"),
         L_STR((KC_F), "\b-feature/"),
@@ -250,14 +257,7 @@ LEADER_LAYERS(
                 L_STR((KC_GRV), L_BSPC(10) "~/.gitignore", (NV())),
             )),
             L_STR((KC_P), "pi/", (
-                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/", (
-                    L_STR((KC_S), "sessions/", (
-                        L_STR((KC_T), L_BSPC(7) "ttings.json", (
-                            NV(),
-                        )),
-                    )),
-                    NV(),
-                )),
+                L_GRAFT((KC_A), L_BSPC(4) "~/.pi/agent/", agent_sessions),
                 L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
                 L_STR((KC_S), "agent/sessions/", (
                     L_STR((KC_T), L_BSPC(7) "ttings.json", (
@@ -266,7 +266,7 @@ LEADER_LAYERS(
                     NV(),
                 )),
             )),
-            L_STR((KC_S), ".secrets.sh"),
+            L_STR((KC_S), "\b~/.secrets.sh"),
             L_GRAFT((KC_C), "\b~/.config/", config_dir),
         )),
         L_STR((KC_G), "git ", (
@@ -389,7 +389,6 @@ LEADER_LAYERS(
     L_APP(WT("tty$", "^terminal · ~p/qmk_firmware$"),  // $ = this folder only, nothing below it
         L_GRAFT((KC_DOT), "./", flash_dir),
     ),
-
     L_APP(WT("tty$", "terminal - ssh · merika"),                 // inside the merika session
         L_GRAFT((KC_P), "/home/dustin/projects/", projects_dir),
         L_STR((KC_C), "termclip")     // typed first; ~/.config/ and its children are still there
