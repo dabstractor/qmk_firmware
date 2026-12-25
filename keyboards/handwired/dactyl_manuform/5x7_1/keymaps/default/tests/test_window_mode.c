@@ -217,6 +217,11 @@ int main(void) {
     fresh(); tap(THUMB_DESKTOP); tap(KC_A); CHECK(chords_seen == 0); wait(200); CHECK(chords_seen == 1 && last_out == LGUI(KC_A)); wait(3000); CHECK(chords_seen == 1); CLEAN(); IDLE();
     fresh(); tap(THUMB_DESKTOP); down(KC_F); wait(40); down(KC_D); CHECK(chords_seen == 1 && last_out == LALT(LGUI(KC_SPC))); up(KC_F); up(KC_D); wait(500); CHECK(chords_seen == 1); IDLE(); // overlapping, as fingers roll
     fresh(); tap(THUMB_DESKTOP); tap(KC_S); tap(KC_S); wait(500); CHECK(chords_seen == 1 && last_out == LALT(LGUI(KC_S))); CLEAN();
+    // Hesitate before the first key (reading the hints) and there is time for the second. A quick start stays quick.
+    fresh(); tap(THUMB_DESKTOP); wait(700); tap(KC_R); wait(1500); CHECK(chords_seen == 0 && super_leader_sequence_active()); tap(KC_E); CHECK(chords_seen == 1 && last_out == LCTL(LGUI(KC_P))); CLEAN(); IDLE();
+    fresh(); tap(THUMB_DESKTOP); wait(700); tap(KC_R); wait(2100); CHECK(chords_seen == 1 && last_out == LGUI(KC_P)); CLEAN(); IDLE();
+    fresh(); tap(THUMB_DESKTOP); wait(300); tap(KC_R); wait(200); CHECK(chords_seen == 1 && last_out == LGUI(KC_P)); IDLE();
+    fresh(); tap(THUMB_DESKTOP); wait(700); down(KC_T); CHECK(chords_seen == 1); IDLE(); // nothing behind it: still at the press
     // Something else inside the pause: the chord first, then that key (or knob) as usual.
     fresh(); tap(THUMB_DESKTOP); down(KC_E); down(KC_H); CHECK(chords_seen == 1 && last_out == LGUI(KC_N) && typed == 1 && last_typed == KC_H); IDLE();
     fresh(); tap(THUMB_DESKTOP); tap(KC_E); turn(0, true); CHECK(chords_seen == 1 && last_out == LGUI(KC_N) && scrolled == 1 && did[H_RESIZE] == 0); wait(500); CHECK(chords_seen == 1);

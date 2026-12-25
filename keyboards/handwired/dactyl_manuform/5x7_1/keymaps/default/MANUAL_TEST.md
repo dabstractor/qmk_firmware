@@ -41,6 +41,7 @@ Use a window you can resize, not the drop-down terminal (it is locked in place).
 | 15y | D, turn, then `C`, `X`, `V`, `Z` between turns | carry, swap, flip, nudge; the same key twice goes back to resize |
 | 15a | D, turn, then type `h` at once | an `h`; the knob scrolls again |
 | 15b | D `F`; then D, roll `F` `D` | fullscreen after a blink; then float / tile |
+| 15h | D, wait for the hints, `R`, read, `E` | the hints for R stay up two seconds; Brave opens with the second profile |
 | 15c | D `Q`, wait 4 seconds | nothing closes (`Q` `Q` does) |
 | 15d | D `C` `C`, twice | calculator in, calculator away |
 | 15e | D D, then `t` | a plain `t` |

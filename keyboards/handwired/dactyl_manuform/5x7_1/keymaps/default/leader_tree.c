@@ -74,6 +74,7 @@ LEADER_BRANCH(agent_sessions,
 
 // ~/projects/qmk_firmware/
 LEADER_BRANCH(dactyl_manuform,
+    L_STR((KC_D, "5x7_1/",
     L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
         L_STR((KC_K), "keymaps/default/", (
             L_STR((KC_K), "keymap.c", (

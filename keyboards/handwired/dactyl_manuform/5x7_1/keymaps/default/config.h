@@ -53,6 +53,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // Leader letters with a second key behind them (F, then F D) wait this long for it.
 // Too slow to open things: lower it. Rolls come out as the single letter: raise it.
 #define LEADER_ROLL_MS 200
+// Unless you hesitated: a first key this long after the leader means you are reading the
+// on-screen hints, and the second key gets the longer time.
+#define LEADER_SLOW_AFTER 500
+#define LEADER_ROLL_SLOW_MS 2000
 // The desktop leader is a tap of the left thumb. 1 = this key opens it as well. At 0 the left
 // pinky is only the caps key and the right pinky only the mouse layer.
 #define LEADER_ON_LEFT_PINKY  0

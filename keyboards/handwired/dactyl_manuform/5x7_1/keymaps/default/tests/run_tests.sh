@@ -107,7 +107,7 @@ expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md
 # tests/fake/leader is a stand-in QMK header. The engine compiles as its own
 # object, so its weak hooks and the keymap's real ones meet exactly as in firmware.
 LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
-LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 -DLEADER_ROLL_MS=200 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
+LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 -DLEADER_ROLL_MS=200 -DLEADER_SLOW_AFTER=500 -DLEADER_ROLL_SLOW_MS=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
 # The real leader tables: ../leader_tree.c whole, minus its #includes, so its local
 # macros come along exactly as the firmware sees them.
 grep -v '^#include' ../leader_tree.c > "$TMP/leader_tables.inc"

@@ -88,6 +88,7 @@ void key_hints_task(void);
 #error "Define LEADER_ROLL_MS in config.h: ms a leader letter waits for a second key."
 #endif
 _Static_assert(LEADER_ROLL_MS >= 50 && LEADER_ROLL_MS <= 2000, "config.h: LEADER_ROLL_MS must be 50 to 2000");
+_Static_assert(LEADER_ROLL_SLOW_MS >= LEADER_ROLL_MS && LEADER_ROLL_SLOW_MS <= 10000, "config.h: LEADER_ROLL_SLOW_MS must be LEADER_ROLL_MS to 10000");
 #ifndef LEADER_TREE_NEXT_KEY
 #define LEADER_TREE_NEXT_KEY KC_EQL
 #endif
@@ -197,7 +198,7 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_CHORD_2_(keys_, kc_) L_ROW_(keys_, LEADER_CHORD(kc_))
 #define L_CHORD_3_(keys_, kc_, kids_) L_ROW_K_(keys_, LEADER_CHORD(kc_), kids_)
 // L_ROLL((keys), chord, (children)): a chord with rarer variations behind it. It waits
-// LEADER_ROLL_MS for one of its children: that child runs instead, anything else (or
+// LEADER_ROLL_MS (LEADER_ROLL_SLOW_MS after a hesitation) for one of its children: that child runs instead, anything else (or
 // nothing) sends the chord. Use L_CHORD when there are no children: that is instant.
 #define L_ROLL(keys_, kc_, kids_) \
     { .keys = L_KEYS(keys_), .output = LEADER_CHORD(kc_), .late = true, .kids = L_KIDS_ kids_, .kid_count = L_KIDS_N_ kids_ }
@@ -323,6 +324,8 @@ static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
 static uint16_t deadline;
 static const leader_node_t* closed_rows;    // the table an unknown key just closed…
 static uint16_t               closed_key;    // …and that key, until the next press
+static uint16_t opened_at;                  // when the namespace opened
+static uint16_t roll_ms;                    // how long late_node waits
 static const leader_node_t* late_node;     // an L_ROLL row whose chord is still held back
 static keypos_t noted_pos;                  // where the last physical key went down
 
@@ -456,6 +459,7 @@ static void leader_apply_choices(void) {
         screen[0]    = '\0';
         if (node->late) {
             late_node = node;
+            roll_ms   = (timer_elapsed(opened_at) >= LEADER_SLOW_AFTER) ? LEADER_ROLL_SLOW_MS : LEADER_ROLL_MS;
         } else if (node->output.fn != NULL) {
             node->output.fn(node->output.param.user_data);
         } else {
@@ -538,10 +542,11 @@ void super_leader_start_user(void) {
     window_pending = false;
     first_key_seen = false;
     if (in_window) {
-        const uint16_t ms = (late_node != NULL) ? LEADER_ROLL_MS : window_ms;
+        const uint16_t ms = (late_node != NULL) ? roll_ms : window_ms;
         deadline          = (ms != 0) ? (uint16_t)(timer_read() + ms) : 0;
         return;
     }
+    opened_at = timer_read();
     // The trunk, or a namespace. The trunk is two lists: LEADER_GLOBAL, then LEADER_LAYERS.
     text_sent         = false;
     screen[0]         = '\0';
