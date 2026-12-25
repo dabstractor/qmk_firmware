@@ -155,6 +155,7 @@ void tab_combine(uint16_t keycode, keyrecord_t *record) {
 }
 
 void send_tmux_leader(void) {
+    custom_mod_tap_caps_lock_off(); // tmux bindings are case-sensitive; no-op when already off
     combo(KC_LCTL, KC_SPC);
 }
 
@@ -171,8 +172,7 @@ void tmux_last_session(uint16_t keycode, keyrecord_t *record) {
 void tmux_last_pane(uint16_t keycode, keyrecord_t *record) {
     send_tmux_leader();
     register_code(KC_V); // prefix+v
-    unregister_code(KC_V);
-}
+    unregister_code(KC_V); }
 
 void tmux_history_back(uint16_t keycode, keyrecord_t *record) {
     send_tmux_leader();

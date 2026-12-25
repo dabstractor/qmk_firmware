@@ -36,7 +36,7 @@ cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap_overrides" test_custom_mod_tap_ov
 # MOD_DISPATCH from utils/mods.c) and the keymap's two routing functions
 # (the physical-press pre-process hook and process_record_user) with narrow host
 # fakes, without importing the rest of either translation unit.
-awk '/^void (thumb_enter|caps_lock_chord|clear_all_options|to_default_layer|activate_caps_word_toggle|ctrl_c|tmux_win_prev|tmux_last_window|tmux_last_session|tmux_last_pane|send_tmux_leader)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
+awk '/^void (thumb_enter|caps_lock_chord|clear_all_options|to_default_layer|activate_caps_word_toggle|ctrl_c|tmux_win_prev|tmux_last_window|tmux_last_session|tmux_last_pane|send_tmux_leader)\(/ { p = 1; d = 0 } p { print; t = $0; d += gsub(/{/, "", t) - gsub(/}/, "", t); if (d <= 0) p = 0 }' ../custom_keycodes.c > "$TMP/review_handlers.inc"
 grep -q 'MOD_DISPATCH' "$TMP/review_handlers.inc" || { echo "could not extract tmux_win_prev (MOD_DISPATCH) from custom_keycodes.c"; exit 1; }
 awk '/^bool (pre_process_record_kb|process_record_user)\(/ { p = 1 } p { print } /^}/ { p = 0 }' ../keymap.c > "$TMP/review_dispatch.inc"
 grep -q 'pre_process_record_kb' "$TMP/review_dispatch.inc" || { echo "could not extract pre_process_record_kb from keymap.c"; exit 1; }
@@ -103,16 +103,24 @@ expect_reject "dispatch: too many pairs (bound is 8)" "too many arguments" "$(md
 # object, so its weak hooks and the keymap's real ones meet exactly as in firmware.
 LEADER_ENGINE=../../../../../../../modules/getreuer/super_leader
 LEADER_CFLAGS=(-std=c11 -Wall -Wextra -Werror -Ifake/leader -I"$LEADER_ENGINE" -I. -Ifake -DLEADER_TREE_CHILD_TIMEOUT=2000 '-DQMK_KEYBOARD_H=<QMK_KEYBOARD_H>')
-# The real leader tables, cut VERBATIM from ../keymap.c for the table audit.
-# Keymap-local leader macros (single-line `#define L_…`) come first, so the
-# tables below use them exactly as the firmware does.
-awk '/^#define L_[A-Z_]*\(/ { print }' ../keymap.c > "$TMP/leader_tables.inc"
-awk '/^LEADER_GLOBAL\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
-awk '/^LEADER_LAYERS\(/ { p = 1 } p { print } p && /^\)/ { p = 0 }' ../keymap.c >> "$TMP/leader_tables.inc"
-grep -q 'KC_C), "~/.config' "$TMP/leader_tables.inc" || { echo "could not extract the leader tables from keymap.c"; exit 1; }
+# The real leader tables: ../leader_tree.c whole, minus its #includes, so its local
+# macros come along exactly as the firmware sees them.
+grep -v '^#include' ../leader_tree.c > "$TMP/leader_tables.inc"
+grep -q '^LEADER_LAYERS(' "$TMP/leader_tables.inc" || { echo "no LEADER_LAYERS( in leader_tree.c"; exit 1; }
 cc "${LEADER_CFLAGS[@]}" -Wno-unused-parameter -c "$LEADER_ENGINE/super_leader.c" -o "$TMP/super_leader.o"
 cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -I"$TMP" -o "$TMP/test_leader_tree" test_leader_tree.c "$TMP/super_leader.o"
 "$TMP/test_leader_tree"
+# Every sequence with the text it leaves on screen: LEADER_DUMP=1 ./run_tests.sh
+"$TMP/test_leader_tree" dump > "$TMP/leader_dump.tsv"
+if [ -n "${LEADER_DUMP:-}" ]; then cat "$TMP/leader_dump.tsv"; fi
+# Home paths that do not exist here. A warning, not a failure: some live on other hosts.
+while IFS=$'\t' read -r where keys text; do
+    case $text in "~/"*[\ \<\*]*) continue ;; "~/"*) ;; *) continue ;; esac
+    [ -e "$HOME/${text#"~/"}" ] || printf '  warning: no such path: %s  [%s] %s\n' "$text" "$where" "$keys"
+done < "$TMP/leader_dump.tsv"
+# Rows that share a key: which one is typed, which children stay reachable, what is retyped.
+cc "${LEADER_CFLAGS[@]}" -Wno-missing-field-initializers -Wno-unused-function -o "$TMP/test_leader_merge" test_leader_merge.c "$TMP/super_leader.o"
+"$TMP/test_leader_merge"
 # A namespace with no rows must not compile: an empty table makes the key dead.
 printf '%s\n' '#include "../leader_layers.c"' 'LEADER_NAMESPACE(DEAD_LEADER)' | cc "${LEADER_CFLAGS[@]}" -fsyntax-only -x c - 2>"$TMP/err.txt" && { echo "FAIL: an empty LEADER_NAMESPACE compiled"; exit 1; }
 grep -q -E 'requires [0-9]+ arguments|empty table' "$TMP/err.txt" || { cat "$TMP/err.txt"; exit 1; }

@@ -3,168 +3,7 @@
 // firmware), linked with the real machinery (../leader_layers.c) and driven by
 // scripted key events. The keymap's real leader tables, cut verbatim from
 // ../keymap.c by run_tests.sh, then go through the table audit.
-#include QMK_KEYBOARD_H  // host stand-in: tests/fake/leader (run_tests.sh)
-#include "super_leader.h"
-#include "../leader_layers.c"
-
-bool process_record_super_leader(uint16_t keycode, keyrecord_t* record);
-void housekeeping_task_super_leader(void);
-
-// The engine's introspected table (super_leader.def) is a stub in firmware too.
-uint16_t                 super_leader_sequence_count(void) { return 0; }
-super_leader_sequence_t* super_leader_sequence_get(uint16_t index) { (void)index; return NULL; }
-
-// ---- fake runtime: a virtual clock, modifier bits, and two logs ----------------
-// `out` is every string the engine typed, with SS_TAP shown as {Txx}. `ev` is
-// every key event that re-entered process_record (a leaf L_KEY hold, a parent
-// L_KEY tap).
-static uint16_t      now;
-static uint8_t       rmods, omods;
-layer_state_t layer_state = 1u << _QWERTY;
-layer_state_t default_layer_state = 1u << _QWERTY;
-#include <ctype.h>
-// Host stand-ins for the two qmk_notifier functions leader_layers.c calls. The
-// real matcher has its own module tests; this is just enough glob (^, $, *, and
-// the GS class/title split) to prove the right tier is consulted.
-static const char* host_ctx = "";
-const char*       notifier_current_context(void) { return host_ctx; }
-static bool glob_tail(const char* p, const char* s, bool anchor_end) {
-    if (*p == '\0') return !anchor_end || *s == '\0';
-    if (*p == '*') { for (;; ++s) { if (glob_tail(p + 1, s, anchor_end)) return true; if (!*s) return false; } }
-    if (!*s || tolower((unsigned char)*p) != tolower((unsigned char)*s)) return false;
-    return glob_tail(p + 1, s + 1, anchor_end);
-}
-static bool glob1(const char* p, const char* s) {
-    const bool anchor_start = (*p == '^');
-    p += anchor_start;
-    const bool anchor_end = (*p && p[strlen(p) - 1] == '$');
-    const size_t n = strlen(p) - anchor_end;
-    char pat[64];
-    if (n >= sizeof pat) return false;
-    memcpy(pat, p, n);
-    pat[n] = '\0';
-    for (;; ++s) {
-        if (glob_tail(pat, s, anchor_end)) return true;
-        if (anchor_start || !*s) return false;
-    }
-}
-bool match_pattern(const char* pattern, const char* message, bool case_sensitive) {
-    (void)case_sensitive;
-    const char* const pd = strstr(pattern, GS_DELIMITER);
-    const char* const md = strstr(message, GS_DELIMITER);
-    char cls[64] = "";
-    if (md != NULL) { const size_t n = (size_t)(md - message); if (n >= sizeof cls) return false; memcpy(cls, message, n); cls[n] = '\0'; }
-    if (pd == NULL) return (md != NULL) ? glob1(pattern, cls) : glob1(pattern, message);
-    if (md == NULL) return false;   // a window pattern needs a title
-    const size_t n = (size_t)(pd - pattern);
-    char pc[64], pt[64];
-    if (n >= sizeof pc || strlen(pd + 1) >= sizeof pt) return false;
-    memcpy(pc, pattern, n);
-    pc[n] = '\0';
-    strcpy(pt, pd + 1);
-    return glob1(pc, cls) && glob1(pt, md + 1);
-}
-static char          out[4096];
-static char          ev[128][8];
-static int           ev_n;
-
-uint8_t get_mods(void) { return rmods; }
-void    set_mods(uint8_t mods) { rmods = mods; }
-void    clear_mods(void) { rmods = 0; }
-uint8_t get_oneshot_mods(void) { return omods; }
-void    set_oneshot_mods(uint8_t mods) { omods = mods; }
-void    clear_oneshot_mods(void) { omods = 0; }
-void    add_oneshot_mods(uint8_t mods) { omods |= mods; }
-void    send_keyboard_report(void) {}
-void    clear_keyboard(void) {}
-void    set_oneshot_layer(uint8_t layer, uint8_t state) { (void)layer; (void)state; }
-uint16_t timer_read(void) { return now; }
-bool     timer_expired(uint16_t current, uint16_t deadline) { return (int16_t)(deadline - current) <= 0; }
-uint8_t  get_highest_layer(layer_state_t state) {
-    uint8_t layer = 0;
-    while (state >>= 1) ++layer;
-    return layer;
-}
-
-void process_record(keyrecord_t* record) {
-    if (ev_n < 128) {
-        snprintf(ev[ev_n++], sizeof ev[0], "%c%02X", record->event.pressed ? 'P' : 'R', record->keycode);
-    }
-}
-
-const char* get_keycode_string(uint16_t keycode) {
-    static char name[8];
-    snprintf(name, sizeof name, "%04X", keycode);
-    return name;
-}
-
-static void out_cat(char c) {
-    const size_t n = strlen(out);
-    if (n + 1 < sizeof out) {
-        out[n]     = c;
-        out[n + 1] = 0;
-    }
-}
-
-void send_string_P(const char* s) {
-    for (; *s; ++s) {
-        if (*s != '\1') {
-            out_cat(*s);
-            continue;
-        }
-        if (s[1] == '\1') {  // SS_TAP: \1 \1 keycode
-            char b[8];
-            snprintf(b, sizeof b, "{T%02X}", (unsigned)(uint8_t)s[2]);
-            for (const char* p = b; *p; ++p) out_cat(*p);
-        }
-        s += 2;
-    }
-}
-
-void send_string(const char* s) { send_string_P(s); }
-
-// Same trampolines as custom_keycodes.c.
-void leader_call_keycode_handler(void* user_data) { ((keycode_handler_t)user_data)(0, NULL); }
-void leader_call_plain_handler(void* user_data) { ((plain_handler_t)user_data)(); }
-
-// ---- harness -------------------------------------------------------------------
-static int fails;
-#define CHECK(cond)                                                                                                 \
-    do {                                                                                                            \
-        if (!(cond)) {                                                                                              \
-            ++fails;                                                                                                \
-            printf("  FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);                                                \
-        }                                                                                                           \
-    } while (0)
-
-// What QMK's key pipeline calls. true = the key passes through to normal handling.
-static bool feed(uint16_t keycode, bool pressed) {
-    keyrecord_t rec;
-    memset(&rec, 0, sizeof rec);
-    rec.keycode       = keycode;
-    rec.event.pressed = pressed;
-    rec.event.time    = now;
-    rec.event.key     = (keypos_t){ .col = 1, .row = (uint8_t)keycode };
-    pre_process_record_user(keycode, &rec);
-    return process_record_super_leader(keycode, &rec);
-}
-static bool press(uint16_t keycode) { return feed(keycode, true); }
-static void tick(uint16_t ms) {
-    now += ms;
-    housekeeping_task_super_leader();
-    housekeeping_task_user();
-}
-static void reset_all(void) {
-    if (super_leader_sequence_active()) super_leader_cancel();
-    now = 0;
-    rmods = omods = 0;
-    layer_state = 1u << _QWERTY;
-    default_layer_state = 1u << _QWERTY;
-    host_ctx = "";
-    out[0] = 0;
-    ev_n = 0;
-    leader_tree_set_window_ms(2000);
-}
+#include "leader_harness.h"
 
 // ---- synthetic tables ------------------------------------------------------------
 static void fn_starts_leader(uint16_t keycode, keyrecord_t* record) {
@@ -196,13 +35,13 @@ LEADER_GLOBAL(
     L_STR((KC_3), "ha"),
     L_STR((KC_4), SS_TAP(X_LEFT) "x"),
 )
-// L_LAYER blocks bring their own trailing comma, exactly as in keymap.c.
+// L_LAYER blocks are comma-separated rows, exactly as in leader_tree.c.
 LEADER_LAYERS(
-    L_LAYER(_TERMINAL, L_STR((KC_G), "g-term", (L_STR((KC_U), "u"))), L_STR((KC_Z), "z-term"))
-    L_LAYER(_BROWSER, L_STR((KC_Y), "browser-y"))
-    L_LAYER(_NUMPAD, L_STR((KC_P1), "np-1"), L_STR((KC_G), "g-numpad"))
-    L_APP("tty$", L_STR((KC_T), "app-t"))
-    L_APP(WT("tty$", "^attach*"), L_STR((KC_T), "win-t"), L_STR((KC_G), "win-g"))
+    L_LAYER(_TERMINAL, L_STR((KC_G), "g-term", (L_STR((KC_U), "u"))), L_STR((KC_Z), "z-term")),
+    L_LAYER(_BROWSER, L_STR((KC_Y), "browser-y")),
+    L_LAYER(_NUMPAD, L_STR((KC_P1), "np-1"), L_STR((KC_G), "g-numpad")),
+    L_APP("tty$", L_STR((KC_T), "app-t")),
+    L_APP(WT("tty$", "^attach*"), L_STR((KC_T), "win-t"), L_STR((KC_G), "win-g")),
 )
 LEADER_NAMESPACE(T_LEADER_A,
     L_STR((KC_C), "A-c"),
@@ -280,6 +119,68 @@ static int audit_table(const leader_node_t* rows, uint8_t count, uint8_t layer, 
     return errors;
 }
 
+// Two rows with the same keys in one list: the last wins and the other is dead.
+// Across blocks that is deliberate shadowing; inside one list it is a mistake.
+static int audit_dups(const leader_node_t* rows, uint8_t count, const char* what) {
+    int errors = 0;
+    for (uint8_t b = 0; b < count; ++b) {
+        for (uint8_t a = 0; a < b; ++a) {
+            if (!leader_is_entry(&rows[a]) || !leader_is_entry(&rows[b])) continue;
+            if (path_len(&rows[a]) != path_len(&rows[b])) continue;
+            if (memcmp(rows[a].keys, rows[b].keys, path_len(&rows[a]) * sizeof(uint16_t)) != 0) continue;
+            ++errors;
+            printf("    ERROR %s: duplicate key ", what);
+            print_path(&rows[b]);
+            printf("in one list: \"%s\" is hidden by \"%s\"\n",
+                   rows[a].output.fn == leader_send_string ? (const char*)rows[a].output.param.user_data : "(not text)",
+                   rows[b].output.fn == leader_send_string ? (const char*)rows[b].output.param.user_data : "(not text)");
+        }
+        if (rows[b].kid_count != 0) errors += audit_dups(rows[b].kids, rows[b].kid_count, what);
+    }
+    return errors;
+}
+
+// ---- dump: where <tab> keys <tab> text left on screen ------------------------------
+static void dump_key(char* to, size_t cap, uint16_t kc) {
+    const size_t n = strlen(to);
+    if (kc >= KC_A && kc < KC_A + 26) snprintf(to + n, cap - n, "%c ", 'a' + (kc - KC_A));
+    else if (kc >= KC_1 && kc < KC_1 + 10) snprintf(to + n, cap - n, "%c ", "1234567890"[kc - KC_1]);
+    else if (kc == KC_DOT) snprintf(to + n, cap - n, ". ");
+    else if (kc == KC_GRV) snprintf(to + n, cap - n, "` ");
+    else snprintf(to + n, cap - n, "<%02X> ", kc);
+}
+static void dump_rows(const leader_node_t* rows, uint8_t count, const char* where, const char* keys, const char* text) {
+    for (uint8_t i = 0; i < count; ++i) {
+        const leader_node_t* row = &rows[i];
+        char w[96], k[128], t[512];
+        snprintf(w, sizeof w, "%s", where);
+        snprintf(k, sizeof k, "%s", keys);
+        snprintf(t, sizeof t, "%s", text);
+        if (!leader_is_entry(row)) {
+            if (row->app != NULL) snprintf(w, sizeof w, "app");
+            else snprintf(w, sizeof w, "layer %u", (unsigned)(row->layer - 1));
+        } else {
+            for (uint8_t j = 0; j < path_len(row); ++j) dump_key(k, sizeof k, row->keys[j]);
+            size_t n = strlen(t);
+            if (row->output.fn != leader_send_string) {
+                snprintf(t + n, sizeof t - n, "<action>");
+            } else {
+                for (const char* s = row->output.param.user_data; *s; ++s) {
+                    if (*s == '\b') { if (n > 0) t[--n] = 0; continue; }
+                    if (*s == '\1') { s += 2; n += (size_t)snprintf(t + n, sizeof t - n, "<key>"); while (*s >= '0' && *s <= '9') ++s; if (*s != '|') --s; continue; }
+                    if (*s < ' ') { n += (size_t)snprintf(t + n, sizeof t - n, *s == '\n' ? "<cr>" : *s == '\t' ? "<tab>" : "<ctl>"); continue; }
+                    if (n + 1 < sizeof t) { t[n++] = *s; t[n] = 0; }
+                }
+            }
+            printf("%s\t%s\t%s\n", w, k, t);
+        }
+        if (row->kid_count != 0) dump_rows(row->kids, row->kid_count, w, k, t);
+    }
+}
+
+// file scope: a const table inside a function cannot hold these literals
+static const leader_node_t dup_rows[] = { L_STR((KC_P), "path"), L_STR((KC_P), "plugins") };
+
 // ---- the real keymap tables, cut VERBATIM by run_tests.sh ------------------------
 // Secrets never reach this binary: usernames and passwords are replaced below.
 #define USERNAME1 "u1"
@@ -307,7 +208,12 @@ void clear_all_options(uint16_t keycode, keyrecord_t* record) { (void)keycode; (
     static const uint8_t real_layer_rows_count = sizeof(real_layer_rows) / sizeof(real_layer_rows[0]);
 #include "leader_tables.inc"
 
-int main(void) {
+int main(int argc, char** argv) {
+    if (argc > 1 && strcmp(argv[1], "dump") == 0) {
+        dump_rows(real_seqs_global, real_seqs_global_count, "global", "", "");
+        dump_rows(real_layer_rows, real_layer_rows_count, "layers", "", "");
+        return 0;
+    }
     // Very short first text is marked X, Backspace, X; a child after it is not.
     for (int again = 0; again < 2; ++again) {   // the mark comes back with every new sequence
         reset_all(); leader_toggle(); press(KC_1);
@@ -591,6 +497,8 @@ int main(void) {
     // The audit rejects a parent with a longer sibling…
     int warnings = 0;
     CHECK(audit_table(bad_rows, 2, _QWERTY, "deliberately-bad table", &warnings) == 1);
+    // …and two rows on one key in the same list…
+    CHECK(audit_dups(dup_rows, 2, "deliberately-bad table") == 1);
     // …and passes the real keymap tables.
     int    errors  = 0;
     int    warns   = 0;
@@ -609,6 +517,8 @@ int main(void) {
         if (real_layer_rows[i].app != NULL)
             errors += audit_table(real_layer_rows[i].kids, real_layer_rows[i].kid_count, LEADER_LAYER_ANY, "keymap L_APP", &warns);
     }
+    errors += audit_dups(real_seqs_global, real_seqs_global_count, "LEADER_GLOBAL");
+    errors += audit_dups(real_layer_rows, real_layer_rows_count, "LEADER_LAYERS");
     CHECK(errors == 0);
     printf("  keymap leader tables: up to %u effective entries per layer, %d errors, %d leaf-prefix warnings\n",
            (unsigned)widest, errors, warns);

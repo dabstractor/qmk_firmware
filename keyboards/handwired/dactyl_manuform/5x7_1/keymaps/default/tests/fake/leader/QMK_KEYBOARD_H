@@ -30,7 +30,7 @@ enum {
     KC_P1 = 0x59, KC_P2, KC_P3, KC_P4, KC_P5, KC_P6, KC_P7, KC_P8, KC_P9, KC_P0 = 0x62, KC_PDOT,
     KC_ENT = 0x28, KC_ESC, KC_BSPC, KC_TAB, KC_SPC,
     KC_BSLS = 0x2D, KC_SCLN, KC_QUOT, KC_GRV, KC_COMM, KC_DOT, KC_SLSH,
-    KC_LBRC = 0x36, KC_RBRC,
+    KC_LBRC = 0x36, KC_RBRC, KC_MINS, KC_EQL,
     KC_LEFT = 0x50, KC_RGHT, KC_DOWN, KC_UP,
     KC_LCTRL = 0xE0, KC_LSHIFT, KC_LALT, KC_LGUI, KC_RCTRL, KC_RSHIFT, KC_RALT, KC_RGUI
 };
@@ -108,4 +108,17 @@ void send_string(const char* str);
 const char* get_keycode_string(uint16_t keycode);
 // keymap.c: L_KEY((KC_F14, KC_F14, KC_F14), TG(_GAMING))
 #define KC_F14 0x69
+#define KC_F15 0x6A
+#ifndef LCTL
+#define LCTL(kc) (0x0100 | (kc))
+#endif
+#ifndef LSFT
+#define LSFT(kc) (0x0200 | (kc))
+#endif
+#ifndef LALT
+#define LALT(kc) (0x0400 | (kc))
+#endif
+#ifndef LGUI
+#define LGUI(kc) (0x0800 | (kc))
+#endif
 #define TG(layer) (0x5260 | ((layer) & 0x1F))

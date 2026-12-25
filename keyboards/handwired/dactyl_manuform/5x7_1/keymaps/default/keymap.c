@@ -2,7 +2,6 @@
 #include "./qmk-vim/src/vim.h"
 #include "notifier.h"
 #include "./qmk-field-kit/field_kit.h"
-#include "./secrets.h"
 #include "./layers.c" // layer indices first: handlers and policy tables name them
 #include "./custom_keycodes.c"
 #include "./custom_keycodes.h"
@@ -12,7 +11,6 @@
 #include "./encoder_pairs.c"
 #include "./macros.c"
 #include "./tap_dance.c"
-#include "./leader_layers.c"
 #include "./serial_command.c"
 
 // Each layer gets a name for readability, which is then used in the keymap matrix below.
@@ -39,7 +37,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_UP,    KC_H,  KC_J,   KC_K,     KC_L,    KC_SCLN,           KC_QUOT,
         KC_DOWN,  KC_N,  KC_M,   KC_COMM,  KC_DOT,  KC_SLSH,           MO(_MOUSE),
                                  KC_MINS,  KC_EQL,  POWERSCROLL_HOLD,  KC_TAB,
-        CTL_T(KC_SPC),    THUMB_ENTER,
+        RCTL_T(KC_SPC),   THUMB_ENTER,
         RGUI_T(KC_BSPC),  KC_RALT,
         TD(TD_LEAD_FN),   MO(_NUMPAD),
         MS_BTN5
@@ -318,9 +316,7 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
     [_CMD]         = { ENCODER_CCW_CW(MS_WHLL, MS_WHLR),   ENCODER_CCW_CW(KC_BSPC, KC_SPC) },
     [_MOUSE]       = { ENCODER_CCW_CW(MS_UP, MS_DOWN),     ENCODER_CCW_CW(MS_LEFT, MS_RGHT) },
 };
-#endif
 
-#if defined(ENCODER_MAP_ENABLE)
 // ============================================================================
 // Layer-pair encoder overlays — per-app encoder behavior for the utility
 // layers (_FN/_NUMPAD/_CMD/_MOUSE), which otherwise always shadow app layers.
@@ -330,11 +326,13 @@ const uint16_t PROGMEM encoder_map[][NUM_ENCODERS][NUM_DIRECTIONS] = {
 // inherited by app layers without their own entry.
 //
 //                                        left                     right
-// [_NEOVIM][_FN]     = { ENCODER_CCW_CW(KC_F7, KC_F8),          ENCODER_CCW_CW(TAB_L, TAB_R) },
-// [_QWERTY][_FN]     = { ENCODER_CCW_CW(KC_VOLD, KC_VOLU),     ENCODER_CCW_CW(KC_MS_WHLL, MS_WHLR) }, // blanket default
+// [_NEOVIM][_FN]     = { ENCODER_CCW_CW(KC_F7, KC_F8),           ENCODER_CCW_CW(TAB_L, TAB_R) },
+// [_QWERTY][_FN]     = { ENCODER_CCW_CW(KC_VOLD, KC_VOLU),       ENCODER_CCW_CW(KC_MS_WHLL, MS_WHLR) }, // blanket default
 // [_INKSCAPE][_CMD]  = { ENCODER_CCW_CW(KC_MS_WHLD, KC_MS_WHLU), ENCODER_CCW_CW(_______, _______) }, // right knob inherits stock
 // ============================================================================
+
 DEFINE_ENCODER_PAIRS({ });
+
 #endif
 
 // ============================================================================
@@ -445,331 +443,7 @@ DEFINE_ENCODER_PAIRS({ });
 // per-key callbacks.
 #include "./custom_mod_map.c"
 #include "./per_key_settings.c"
-
-// ============================================================================
-// LEADER SEQUENCES — the ONLY leader surface. Everything leader-related is
-// defined in this one section (machinery: leader_layers.c; engine:
-// getreuer/super_leader — neither is ever edited).
-//
-// LEADER_GLOBAL entries run everywhere. L_LAYER blocks scope entries to a
-// layer and L_APP blocks to a host window (class, or WT(class, title)); both
-// are checked live at each key, so a layer held or toggled on mid-sequence
-// counts. Exact key collisions, lowest to highest: global < L_LAYER (a higher
-// layer wins) < L_APP(class) < L_APP(window). Don't make one table's sequence a
-// strict prefix of the other's with a different output.
-//   L_STR((keys), "string")   string; SS_* macros ok     L_PW(...) appends Enter
-//   L_KEY((keys), keycode)     keycode re-enters process_record
-//   L_FN((keys), handler)     any handler by name (declare in custom_keycodes.h)
-//   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
-//   L_BOL / L_EOL             line start / line end (Ctrl-A / Ctrl-E) inside a string
-//   L_NVIM()                  child row: N opens the parent's path in nvim, then Enter
-// ============================================================================
-
-// The "open it in nvim" child — always N, under whatever path the parent typed.
-#define L_NVIM() L_STR((KC_N), L_BOL "nvim " L_EOL "\n")
-
-LEADER_GLOBAL(
-    L_FN((KC_SPC), clear_all_options),
-    L_KEY((KC_F14, KC_F14, KC_F14), TG(_GAMING)),
-    // Usernames, passwords, paths
-    L_STR((KC_U), USERNAME1),
-    L_STR((KC_I), USERNAME2),
-    L_STR((KC_O), USERNAME3),
-    L_STR((KC_J), L_PW(PASSWORD1)),
-    L_STR((KC_K), L_PW(PASSWORD2)),
-    L_STR((KC_SCLN), L_PW(BITWARDENPW)),
-    L_STR((KC_SLSH, KC_DOT, KC_COMM, KC_M), L_PW(CAMACHOPW)),
-    L_STR((KC_D), "~/Downloads/"),
-    L_STR((KC_P), "~/projects/", (
-        L_STR((KC_A), "ai-scripts/", (
-            L_STR((KC_P), "prd_pipeline/", (
-                L_STR((KC_R), "run-prd.sh")
-            )),
-            L_STR((KC_S), L_BSPC(10) "sset-sandbox/staffily/"),
-        )),
-        L_STR((KC_H), "ha", (
-            L_STR((KC_C), "ck"),
-            L_STR((KC_P), "pax")
-        )),
-        L_STR((KC_L), "logos-sandbox/"),
-        L_STR((KC_M), "mcpeepants"),
-        L_STR((KC_P), "pi-", (
-            L_STR((KC_A), "autocomplete/"),
-            L_STR((KC_E), "editor.nvim/"),
-            L_STR((KC_F), "file-injector/"),
-            L_STR((KC_M), "mulligan/")
-        )),
-        L_STR((KC_Q), "qmk_firmware/", (
-            L_STR((KC_K), "keyboards/handwired/dactyl_manuform/5x7_1/", (
-                L_STR((KC_K), "keymaps/default/", (
-                    L_STR((KC_K), "keymap.c", (
-                        L_STR((KC_J), L_BSPC(1) "json", (L_NVIM())),
-                        L_NVIM()
-                    ))
-                )),
-            )),
-            L_STR((KC_F), L_BSPC(10) "-field-kit/"),
-            L_STR((KC_N), L_BSPC(10) "-notifier/"),
-            L_STR((KC_O), L_BSPC(10) "onnect/"),
-            L_STR((KC_S), L_BSPC(10) "-skill/"),
-            L_STR((KC_V), L_BSPC(10) "-vim/")
-        )),
-        L_STR((KC_S), "staffily/", (
-            L_STR((KC_B), "\b-boilerplate/"),
-            L_STR((KC_F), "\b-feature/"),
-            L_STR((KC_T), L_BSPC(6) "gecoach/" ),
-            L_STR((KC_K), L_BSPC(8) "killdozer/")
-        )),
-        L_STR((KC_V), "voice-typing/"),
-        L_STR((KC_W), "weave/")
-    ))
-)
-
-LEADER_LAYERS(
-    L_LAYER(_TERMINAL,
-        // L_STR((KC_BSLS, KC_C), "\e belC | g \"\"" SS_TAP(X_LEFT)),
-        L_STR((KC_C), "~/.config/", (          // parent: types now, then arms its children
-            L_STR((KC_A), "alacritty/"),
-            L_STR((KC_C), "claude-code-lite/", (
-                L_STR((KC_S), "settings.json", (
-                    L_STR((KC_E), L_BSPC(11) "ssions/"),
-                    L_NVIM()
-                )),
-                L_STR((KC_H), "history.jsonl", (L_NVIM()))
-            )),
-            L_STR((KC_H), "hypr/"),
-            L_STR((KC_I), "imv/imv_config", (L_NVIM())),
-            L_STR((KC_L), "lazygit/", (
-                L_STR((KC_D), L_BSPC(5) "docker/")
-            )),
-            L_STR((KC_N), "nvim/", (
-                L_STR((KC_L), "lua/", (
-                    L_STR((KC_I), "init.lua"),
-                    L_STR((KC_P), "plugins/", (
-                        L_STR((KC_I), "init.lua"),
-                    )),
-                )),
-            )),
-            L_STR((KC_Q), "quickshell/", (
-                L_STR((KC_I), "ii")
-            )),
-            L_STR((KC_S), "stagecoach/", (
-                L_STR((KC_C), "config.toml", (L_NVIM())),
-                L_STR((KC_W), L_BSPC(10) "wayimg/", (
-                    L_STR((KC_I), L_BOL "nv " L_EOL "init.lua\n"),
-                    L_STR((KC_N), L_BOL "nv ")
-                )),
-            )),
-            L_STR((KC_T), "tmux/", (
-                L_STR((KC_P), "plugins/", (
-                    L_STR((KC_T), "tmux-\t")
-                )),
-                L_NVIM()
-            )),
-            L_STR((KC_Y), "yadm/"),
-            L_STR((KC_Z), "zsh/", (
-                L_STR((KC_DOT), ".zshrc"),
-                L_STR((KC_A), "aliases.zsh", (L_NVIM())),
-                L_STR((KC_C), "completions/\t", (
-                    L_STR((KC_L), "\e" L_BSPC(14) "lipboard.zsh", (L_NVIM())),
-                )),
-                L_STR((KC_E), "exec.zsh", (L_NVIM())),
-                L_STR((KC_F), "functions.zsh", (L_NVIM())),
-                L_STR((KC_H), "helpers.zsh"),
-                L_STR((KC_I), "index.zsh", (L_NVIM())),
-                L_STR((KC_K), "keybindings.zsh", (L_NVIM())),
-                L_STR((KC_N), L_BSPC(3) "nap/"),
-                L_STR((KC_O), "options.zsh", (L_NVIM())),
-                L_STR((KC_P), "path.zsh", (L_NVIM())),
-                L_STR((KC_P), "plugins.zsh", (L_NVIM())),
-                L_STR((KC_S), "sudo.zsh", (L_NVIM())),
-                L_STR((KC_V), "vars.zsh", (L_NVIM()))
-            )),
-        )),
-        L_STR((KC_DOT), ".", (
-            L_STR((KC_E), "env", (
-                L_STR((KC_R), "rc")
-            )),
-            L_STR((KC_R), "envrc"),
-            L_STR((KC_G), "gitignore", (
-                L_STR((KC_C), L_BSPC(10) "~/.gitconfig"),
-                L_STR((KC_GRV), L_BSPC(10) "~/.gitignore")
-            )),
-            L_STR((KC_P), "pi/", (
-                L_STR((KC_A), L_BSPC(4) "~/.pi/agent/", (
-                    L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
-                        L_STR((KC_T), L_BSPC(7) "ttings.json", (
-                            L_NVIM()
-                        )),
-                    )),
-                    L_NVIM()
-                )),
-                L_STR((KC_P), L_BSPC(4) "~/.pi/agent/prompts/"),
-                L_STR((KC_S), L_BSPC(4) "~/.pi/agent/sessions/", (
-                    L_STR((KC_T), L_BSPC(7) "ttings.json", (
-                        L_NVIM()
-                    )),
-                    L_NVIM()
-                )),
-            )),
-        )),
-        L_STR((KC_G), "git ", (
-            L_STR((KC_2), "\b@github.com:",(
-                L_STR((KC_D), "dabstractor/"),
-                L_STR((KC_M), "mulletware/")
-            )),
-            L_STR((KC_D), "diff"),
-            L_STR((KC_S), "status"),
-            L_STR((KC_C), "commit -m \"", (
-                L_STR((KC_N), "\" -n" SS_TAP(X_LEFT) SS_TAP(X_LEFT) SS_TAP(X_LEFT) SS_TAP(X_LEFT))
-            )),
-            L_STR((KC_W), "show"),
-            L_STR((KC_P), "push", (
-                L_STR((KC_F), " --force")
-            )),
-            L_STR((KC_L), "log ", (
-                L_STR((KC_P), "-p "),
-                L_STR((KC_O), "--oneline ")
-            )),
-            L_STR((KC_R), "rebase --onto main "),
-            L_STR((KC_H), "config core.hooksPath ", (
-                L_STR((KC_N), "null"),
-                L_STR((KC_G), "'.githooks'")
-            ))
-        )),
-        L_STR((KC_GRV), "~/", (
-            L_STR((KC_DOT), ".", (
-                L_STR((KC_G), "git\t", (
-                    L_STR((KC_C), "config"),
-                    L_STR((KC_I), "ignore")
-                )),
-                L_STR((KC_P), "pi/agent/", (
-                    L_STR((KC_A), "auth.json"),
-                    L_STR((KC_S), "settings.json")
-                )),
-                L_STR((KC_S), "ssh/", (
-                    L_STR((KC_C), "config")
-                )),
-                L_STR((KC_Z), "zsh_history")
-            )),
-            L_STR((KC_D), "Documents/", (
-                L_STR((KC_M), "Models/"),
-                L_STR((KC_O), L_BSPC(8) "wnloads/")
-            )),
-            L_STR((KC_G), "Games/"),
-            L_STR((KC_S), "src/")
-        )),
-        L_STR((KC_H), "hyprctl ", (
-            L_STR((KC_C), "clients\n"),
-            L_STR((KC_R), "reload\n")
-        )),
-        L_STR((KC_L), "~/.local/", (
-            L_STR((KC_H), "share/"),
-            L_STR((KC_T), "state/", (
-                L_STR((KC_S), "skilldozer/")
-            )),
-            L_STR((KC_S), "s", (
-                L_STR((KC_H), "hare/"),
-                L_STR((KC_T), "tate/", (
-                    L_STR((KC_P), L_BSPC(5) "hare/tmux/plugins/"),
-                    L_STR((KC_R), "strata/launch")
-                )),
-                L_STR((KC_S), "hare/skilldozer/skills/\t")
-            )),
-        )),
-        L_STR((KC_M), "make ", (  // m also opens the password chord, so "make " types after the leader timeout (350 ms)
-            L_STR((KC_C), "check"),
-            L_STR((KC_U), "up"),
-            L_STR((KC_D), "down"),
-            L_STR((KC_T), "test"),
-            L_STR((KC_S), "seed"),
-            L_STR((KC_F), "format"),
-            L_STR((KC_L), "lint")
-        )),
-        L_STR((KC_N), "nvim "),
-        L_STR((KC_S), "staffily/", (
-            L_STR((KC_F), "\b-feature")
-        )),
-        L_STR((KC_U, KC_C), "/usr/bin/cat"),
-        L_FN((KC_Y), tmux_yank_current_line),
-        L_STR((KC_Z), "cat ~/.zsh_history | g \""),
-        L_FN((KC_SLSH), tmux_search_reverse),
-        L_FN((KC_LBRC), tmux_copy_mode_head_start),
-        // zk-kb number entries — all 110 digit sequences (codegen: leader_layers.c)
-        L_ZK_ALL
-    )
-    L_LAYER(_NEOVIM,
-        L_STR((KC_E), ":e!\n"),
-        L_STR((KC_BSPC), ":%s/\\s\\+$//g\n"),
-        L_STR((KC_W), ":w!"),
-    )
-    L_LAYER(_BROWSER,
-        L_STR((KC_B), BROWSER_URL_BAR_STR "\b" "brave://", (
-            L_STR((KC_B), "bookmarks/ "),
-            L_STR((KC_E), "extensions/\n"),
-            L_STR((KC_F), "flags/\n"),
-            L_STR((KC_G), "gpu/\n"),
-            L_STR((KC_H), "history/\n"),
-            L_STR((KC_I), "inspect/\n"),
-            L_STR((KC_K), "kill/\n"),
-            L_STR((KC_S), "settings\n", (
-                L_STR((KC_S), BROWSER_URL_BAR_STR SS_TAP(X_RIGHT) "/system\n"),
-                L_STR((KC_Y), BROWSER_URL_BAR_STR SS_TAP(X_RIGHT) L_BSPC(7) "ystem\n")
-            )),
-            L_STR((KC_U), "usb-internals\n")
-        )),
-        L_STR((KC_F), SS_LCTL("f")),
-        L_STR((KC_G), BROWSER_URL_BAR_STR "github.com/", (
-            L_STR((KC_D), "dabstractor/", (
-                L_STR((KC_S), "stagecoach\n")
-            )),
-            L_STR((KC_E), "edumacator/"),
-            L_STR((KC_M), "mulletware/", (
-                L_STR((KC_S), "staffily\n"),
-                L_STR((KC_W), "web-app-boilerplate\n")
-            )),
-        )),
-        L_FN((KC_Y), browser_move_tab_mod)
-    )
-    L_LAYER(_NUMPAD,
-        L_STR((KC_P1), "ghost", (
-            L_STR((KC_P3), ":39410")
-        )),
-        L_STR((KC_P2), "192.168.1.232", (
-            L_STR((KC_P3), ":39410")
-        )),
-    )
-    L_APP(WT("tty$", "*ssh*merika*"),                 // inside the thinkpad session
-        L_STR((KC_P), "/home/dustin/projects/", (
-            L_STR((KC_S), "staffily/")
-        )),
-        L_STR((KC_C), "termclip")      // shadows _TERMINAL's ~/.config/
-    )
-
-    // ---- L_APP: blocks keyed on the host's focused window instead of a layer.
-    // The pattern is the same string DEFINE_SERIAL_LAYERS uses (serial_command.c):
-    // a class glob, or WT(class, title) for one window of it. Nothing here spends
-    // a layer. On a shared key, lowest to highest:
-    //   LEADER_GLOBAL < L_LAYER < L_APP(class) < L_APP(class + title)
-    // L_APP("tty$",                                   // any terminal window
-    //     L_STR((KC_T), "tmux ", (                   // parent: types, then arms its children
-    //         L_STR((KC_A), "attach -t "),
-    //         L_STR((KC_K), L_BSPC(5) "kill-server"),  // edits "tmux " away
-    //         L_STR((KC_L), "ls\n")
-    //     ))
-    // )
-    // L_APP(WT("tty$", "^tmux attach*"),              // the tmux session chooser
-    //     L_STR((KC_T), "thinkpad\n")                 // shadows the class block's "tmux "
-    // )
-    // L_APP(WT("tty$", "^thinkpad*"),                 // inside the thinkpad session
-    //     L_STR((KC_R), "systemctl restart ", (
-    //         L_STR((KC_S), "sshd"),
-    //         L_STR((KC_N), "NetworkManager")
-    //     )),
-    //     L_STR((KC_C), "cat /etc/os-release\n")      // shadows _TERMINAL's ~/.config/
-    // )
-)
-
+#include "./leader_tree.c"
 
 // Plain custom keys (no hold side). Custom mod-taps live in CUSTOM_MOD_TAPS
 // above — their tap handler is part of that row, not a second table here.
@@ -915,7 +589,12 @@ void keyboard_post_init_user(void) {
     powerscroll_init_conflicts();
 }
 
+// Layers that come and go without touching Caps Lock: they are held for the
+// encoders all the time, mid-way through uppercase text included.
+#define CAPS_LOCK_KEEP_LAYERS ((1UL << _NUMPAD) | (1UL << _FN) | (1UL << _CMD))
+
 layer_state_t layer_state_set_user(layer_state_t state) {
+    custom_mod_tap_caps_lock_off();
     // when layers _FN and _NUMPAD are active, _CMD is active
     state = update_tri_layer_state(state, _FN, _NUMPAD, _CMD);
 
@@ -943,12 +622,16 @@ layer_state_t layer_state_set_user(layer_state_t state) {
     // still holds the outgoing state here, so a no-op re-set halts nothing.
     powerscroll_halt_check_layer(state, layer_state);
 
+    // Any other layer going on or off turns Caps Lock off (no-op when it is off).
+    if ((state ^ layer_state) & ~CAPS_LOCK_KEEP_LAYERS) custom_mod_tap_caps_lock_off();
+
     return state;
 }
 
 // Same kill for default-layer switches (toggle_default_layer).
 layer_state_t default_layer_state_set_user(layer_state_t state) {
     powerscroll_halt_check_layer(state, default_layer_state);
+    if (state != default_layer_state) custom_mod_tap_caps_lock_off();
     return state;
 }
 

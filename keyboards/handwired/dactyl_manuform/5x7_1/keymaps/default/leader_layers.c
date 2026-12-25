@@ -20,8 +20,8 @@
 //       )),
 //   )
 //   LEADER_LAYERS(                           // blocks: scoped to a layer, or to a
-//       L_LAYER(_TERMINAL,                   //   host window. Each block brings
-//           L_STR((KC_DOT), "~/.pi/agent/"),  //   its own trailing comma: add none.
+//       L_LAYER(_TERMINAL,                   //   host window, comma-separated
+//           L_STR((KC_DOT), "~/.pi/agent/"),  //   like every other row.
 //       ),
 //       L_APP("tty$",                         // every window of a class; no layer spent
 //           L_STR((KC_T), "tmux "),
@@ -39,6 +39,19 @@
 // A child that should not merely append backs over part of the parent's output:
 //   L_STR((KC_R), L_BSPC(7) "projects/")     // under ~/.config/: erases "config/"
 //
+// A child list used in more than one place gets a name, and is stored once:
+//   LEADER_BRANCH(config_dir, L_STR((KC_T), "tmux/"), L_STR((KC_H), "hypr/"))
+//   L_GRAFT((KC_C), "~/.config/", config_dir)      // the same children under any text
+//   L_GRAFT((KC_C), ":e ~/.config/", config_dir)
+// L_LAYER and L_APP blocks work inside child lists too: "the same, except here".
+//
+// Several rows on one key MERGE. The highest-ranked one is typed; the children of
+// all of them are armed. Each row's children keep the text their own parent typed:
+// choosing a child of a hidden row retypes just the part of the line that differs.
+// LEADER_TREE_NEXT_KEY (config.h) swaps the typed row for the next one that matched.
+// A row that does more than type (Enter, a chord, a handler) cannot be untyped, so
+// after one of those only its own children continue.
+//
 // After a parent's output, its child window stays armed for LEADER_TREE_CHILD_TIMEOUT
 // ms (config.h; 0 = until the next key). Any key that is not one of its children
 // closes the window and is typed normally; the parent's output is never undone.
@@ -46,15 +59,15 @@
 // How it works (for the curious, not for editing):
 //   * The module's own introspected table (super_leader.def) stays EMPTY. Matching
 //     is driven entirely through the module's documented hooks, in precedence
-//     order; the last match wins on an exact path collision, the whole node,
-//     children included. Global entries first, then the L_LAYER blocks of every
+//     order; the last match is typed, and the other matches
+//     still contribute their children. Global entries first, then the L_LAYER blocks of every
 //     layer live at the moment of each key (held or default — a higher layer
 //     wins), then L_APP blocks for the focused app, then for the focused window.
 //     Nothing is snapshotted: a layer switched on mid-sequence counts for the
 //     next key, which is also the layer that key was resolved on.
 //   * A parent that matches is handed to the engine wrapped in one callback. The
 //     engine resolves it like any match and calls that callback to emit; the
-//     callback then restarts the engine with the parent's children bound. All of
+//     callback then restarts the engine with every match's children bound. All of
 //     this is synchronous inside the parent's key event, so the window is armed
 //     before any later key can arrive, and no engine code changes.
 //   * L_FN callbacks ride the LEADER_BRIDGE trampoline from custom_keycodes.h.
@@ -66,6 +79,9 @@
 
 #ifndef LEADER_TREE_CHILD_TIMEOUT
 #error "Define LEADER_TREE_CHILD_TIMEOUT in config.h: ms to press the first child key after a parent (0 = until the next key)."
+#endif
+#ifndef LEADER_TREE_NEXT_KEY
+#define LEADER_TREE_NEXT_KEY KC_EQL
 #endif
 _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30000,
                "LEADER_TREE_CHILD_TIMEOUT: 0 (indefinite) or at most 30000 ms");
@@ -99,7 +115,7 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_REP_15(x) L_REP_8(x) L_REP_7(x)
 #define L_REP_16(x) L_REP_8(x) L_REP_8(x)
 #define L_REP(n, x) L_REP_##n(x)
-#define L_BSPC(n) L_REP(n, "\b")
+#define L_BSPC(n)   L_REP(n, "\b")
 
 // L_BOL / L_EOL: the line's start / end, as string fragments — Ctrl-A and
 // Ctrl-E, which zsh's vi insert mode binds to beginning-of-line and
@@ -141,8 +157,14 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_ROW_(keys_, out_)          { .keys = L_KEYS(keys_), .output = (out_) }
 #define L_ROW_K_(keys_, out_, kids_) { .keys = L_KEYS(keys_), .output = (out_), .kids = L_KIDS_ kids_, .kid_count = L_KIDS_N_ kids_ }
 #define L_STR(...) L_ENTRY_(L_STR, __VA_ARGS__)
-#define L_STR_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_STR(str_))
-#define L_STR_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_STR(str_), kids_)
+// Every L_STR sends through leader_send_string, which marks very short text (see there).
+#define LEADER_STR(str_) (super_leader_output_t){ .fn = leader_send_string, .param = { .user_data = (void*)PSTR(str_) } }
+#define L_STR_2_(keys_, str_) L_ROW_(keys_, LEADER_STR(str_))
+#define L_STR_3_(keys_, str_, kids_) L_ROW_K_(keys_, LEADER_STR(str_), kids_)
+// A named child list, and a row that hangs one under any text. Stored once.
+#define LEADER_BRANCH(name_, ...) static const leader_node_t name_[] = { __VA_ARGS__ };
+#define L_GRAFT(keys_, str_, branch_) \
+    { .keys = L_KEYS(keys_), .output = LEADER_STR(str_), .kids = (branch_), .kid_count = sizeof(branch_) / sizeof((branch_)[0]) }
 #define L_KEY(...) L_ENTRY_(L_KEY, __VA_ARGS__)
 #define L_KEY_2_(keys_, kc_) L_ROW_(keys_, SUPER_LEADER_KEY(kc_))
 #define L_KEY_3_(keys_, kc_, kids_) L_ROW_K_(keys_, SUPER_LEADER_KEY(kc_), kids_)
@@ -154,10 +176,10 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_FN_3_(keys_, fn_, kids_) L_ROW_K_(keys_, SUPER_LEADER_FUN(LEADER_BRIDGE(fn_), fn_), kids_)
 
 // A per-layer block is one tagged row whose entries ride in .kids. The tag is the
-// app layer + 1, so 0 stays free for "every layer". The row ends in a comma, so
-// blocks sit back to back without one between them, as keymap.c already does.
+// app layer + 1, so 0 stays free for "every layer". Blocks are separated
+// by commas like every other row, and the last one may keep its comma.
 #define L_LAYER(layer_, ...)                                                                      \
-    { .keys = NULL, .layer = (layer_) + 1, .kids = L_KIDS_(__VA_ARGS__), .kid_count = L_KIDS_N_(__VA_ARGS__) },
+    { .keys = NULL, .layer = (layer_) + 1, .kids = L_KIDS_(__VA_ARGS__), .kid_count = L_KIDS_N_(__VA_ARGS__) }
 
 // An app block: its entries apply while the host reports a window matching
 // pattern_ — a class glob, or WT(class, title) for one window of it; the same
@@ -166,7 +188,7 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 // would be silently dead.
 #define L_APP(pattern_, first_, ...)                                                             \
     { .keys = NULL, .app = (pattern_), .kids = L_KIDS_(first_, __VA_ARGS__),                    \
-      .kid_count = L_KIDS_N_(first_, __VA_ARGS__) },
+      .kid_count = L_KIDS_N_(first_, __VA_ARGS__) }
 
 // Table wrappers — entry counts are derived from sizeof, so entries are
 // plain comma-separated rows and a trailing comma is genuinely optional.
@@ -216,14 +238,42 @@ enum { LEADER_LAYER_ANY = 0 };
 // ---- Runtime state -----------------------------------------------------------
 static const leader_node_t* active_rows;    // trunk or namespace table the current sequence belongs to
 static uint8_t               active_count;
-static const leader_node_t* bound_rows;     // table the current sequence matches against
-static uint8_t               bound_count;
-static const leader_node_t* bound_extra;     // the trunk's LEADER_LAYERS rows; NULL for a namespace or a window
-static uint8_t               bound_extra_count;
-static const leader_node_t* pending_kids;   // children to bind when the engine next starts
-static uint8_t               pending_count;
+
+// Every list the next key is matched against, lowest rank first, each with the text
+// its author assumed was on screen when its rows were written.
+#define LEADER_MERGE_MAX 8    // lists live at once, and rows matching one key; past this the lowest drop out
+#define LEADER_TEXT_MAX  160  // longest text a sequence can retype; anything longer is sent as is
+typedef struct {
+    const leader_node_t* rows;
+    uint8_t              count;
+    char                 text[LEADER_TEXT_MAX];
+} leader_table_t;
+static leader_table_t tables[LEADER_MERGE_MAX];
+static uint8_t        table_count;
+static bool           window_pending;           // tables[] was filled for a child window about to open
+static char           screen[LEADER_TEXT_MAX];  // what this sequence has typed so far
+
+// The rows that matched the current key, lowest rank first.
+typedef struct {
+    const leader_node_t* node;
+    uint8_t              table;
+} leader_hit_t;
+static leader_hit_t hits[LEADER_MERGE_MAX];
+static uint8_t      hit_count;
+
+// The same rows once resolved. The last one is on screen; NEXT_KEY rotates them.
+typedef struct {
+    const leader_node_t* node;
+    bool                 plain;                  // text only, so it can be retyped
+    char                 base[LEADER_TEXT_MAX];  // the text it builds on
+    char                 text[LEADER_TEXT_MAX];  // the text it leaves behind, when plain
+} leader_choice_t;
+static leader_choice_t choices[LEADER_MERGE_MAX];
+static uint8_t         choice_count;
+
 static bool     in_window;                  // the current sequence is a child window
 static bool     first_key_seen;             // a key has been typed in this window
+static bool     text_sent;                  // this sequence has already typed something
 static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
 static uint16_t deadline;
 static keypos_t noted_pos;                  // where the last physical key went down
@@ -261,18 +311,129 @@ static void leader_tap(uint16_t keycode) {
     process_record(&rec);
 }
 
-// Runs as the engine's match callback for a parent: emit, then arm its children.
-static void leader_emit_node(void* user_data) {
-    const leader_node_t* node = user_data;
-    if (node->output.fn != NULL) {
-        node->output.fn(node->output.param.user_data);
-    } else {
-        leader_tap(node->output.param.keycode);
+// The first text of a sequence, when it opens with only one or two characters,
+// goes out as X, Backspace, X...: "." is sent as ".", Backspace, ".". A text
+// field ends up with exactly the row's text; zsh in vi normal mode, which knows
+// longer strings by their speed, knows these by that shape and types them
+// instead of running them (~/.config/zsh/macro-burst.zsh). Only plain
+// characters are marked, never a control key, a space or an SS_* code.
+static void leader_send_string(void* user_data) {
+    const char* str   = user_data;
+    uint8_t     plain = 0;  // plain characters the string opens with; 3 is enough to know
+    while (plain < 3) {
+        const uint8_t c = pgm_read_byte(&str[plain]);
+        if (c <= ' ' || c > '~') break;
+        ++plain;
     }
-    if (node->kid_count == 0 || super_leader_sequence_active()) return;  // a handler that started a sequence wins
-    pending_kids  = node->kids;
-    pending_count = node->kid_count;
+    if (!text_sent && (plain == 1 || plain == 2)) {
+        const char mark[] = {(char)pgm_read_byte(str), '\b', '\0'};
+        send_string(mark);
+    }
+    text_sent = true;
+    super_leader_send_string(user_data);
+}
+
+// Work out the text `node` leaves behind when typed after `from`. False when that
+// is unknowable: a handler, a keycode, a control key, or an erase past the start.
+static bool leader_resolve_text(const char* from, const leader_node_t* node, char* to) {
+    if (node->output.fn != leader_send_string) return false;
+    size_t n = strlen(from);
+    memcpy(to, from, n + 1);
+    const char* str = node->output.param.user_data;
+    for (char c; (c = (char)pgm_read_byte(str)) != '\0'; ++str) {
+        if (c == '\b') {
+            if (n == 0) return false;
+            to[--n] = '\0';
+        } else if (c < ' ' || c > '~' || n + 1 >= LEADER_TEXT_MAX) {
+            return false;
+        } else {
+            to[n++] = c;
+            to[n]   = '\0';
+        }
+    }
+    return true;
+}
+
+// Make the line read `want`, retyping only what differs from what is there.
+static void leader_show(const char* want) {
+    static char buf[2 * LEADER_TEXT_MAX];
+    size_t      same = 0;
+    size_t      n    = 0;
+    while (screen[same] != '\0' && screen[same] == want[same]) ++same;
+    for (size_t i = strlen(screen); i > same; --i) buf[n++] = '\b';
+    strcpy(buf + n, want + same);
+    if (buf[0] != '\0') leader_send_string(buf);
+    strcpy(screen, want);
+}
+
+static void leader_add_table(const leader_node_t* node, const char* text) {
+    tables[table_count].rows  = node->kids;
+    tables[table_count].count = node->kid_count;
+    strcpy(tables[table_count++].text, text);
+}
+
+// Type the top choice and arm the children of every choice.
+static void leader_apply_choices(void) {
+    const leader_choice_t* top = &choices[choice_count - 1];
+    table_count = 0;
+    if (top->plain) {
+        leader_show(top->text);
+        for (uint8_t i = 0; i < choice_count; ++i) {
+            if (choices[i].plain && choices[i].node->kid_count != 0) leader_add_table(choices[i].node, choices[i].text);
+        }
+    } else {
+        // More than text: put the line it expects back first, then let it run. From
+        // here on the line is unknown, so nothing before it can be retyped.
+        const leader_node_t* node = top->node;
+        leader_show(top->base);
+        choice_count = 0;
+        screen[0]    = '\0';
+        if (node->output.fn != NULL) {
+            node->output.fn(node->output.param.user_data);
+        } else {
+            leader_tap(node->output.param.keycode);
+        }
+        if (super_leader_sequence_active()) return;  // a handler that started a sequence wins
+        table_count = 0;
+        if (node->kid_count != 0) leader_add_table(node, "");
+    }
+    if (table_count == 0 && choice_count < 2) return;
+    window_pending = true;
     leader_start_engine();
+}
+
+// The engine's match callback: every row on this key is in hits[].
+static void leader_emit(void* user_data) {
+    (void)user_data;
+    choice_count = 0;
+    for (uint8_t i = 0; i < hit_count; ++i) {
+        leader_choice_t* c = &choices[choice_count++];
+        c->node            = hits[i].node;
+        strcpy(c->base, tables[hits[i].table].text);
+        c->plain = leader_resolve_text(c->base, c->node, c->text);
+    }
+    leader_apply_choices();
+}
+
+// Is there another row to swap to that would change anything?
+static bool leader_has_next(void) {
+    for (uint8_t i = 0; i + 1 < choice_count; ++i) {
+        if (!choices[i].plain || strcmp(choices[i].text, screen) != 0) return true;
+    }
+    return false;
+}
+
+// NEXT_KEY: the row on screen goes to the back, the one below it is typed instead.
+// Only called when leader_has_next(), so the loop always finds one.
+static void leader_next(void* user_data) {
+    (void)user_data;
+    static leader_choice_t moved;
+    do {
+        moved = choices[choice_count - 1];
+        memmove(&choices[1], &choices[0], sizeof(choices[0]) * (choice_count - 1));
+        choices[0] = moved;
+    } while (choices[choice_count - 1].plain && strcmp(choices[choice_count - 1].text, screen) == 0);
+    leader_apply_choices();
 }
 
 // ---- Engine hooks ------------------------------------------------------------
@@ -295,23 +456,26 @@ void leader_toggle(void) { leader_trigger(leader_seqs_global, leader_seqs_global
 void leader_tree_set_window_ms(uint16_t ms) { window_ms = ms; }
 
 void super_leader_start_user(void) {
-    if (pending_kids != NULL) {               // a child window
-        bound_rows      = pending_kids;
-        bound_count     = pending_count;
-        pending_kids    = NULL;
-        bound_extra     = NULL;
-        bound_extra_count = 0;
-        in_window       = true;
-        first_key_seen  = false;
-        deadline        = (window_ms != 0) ? (uint16_t)(timer_read() + window_ms) : 0;
-    } else {                                 // the trunk, or a namespace
-        const bool trunk = (active_rows == leader_seqs_global);
-        bound_rows      = active_rows;
-        bound_count     = active_count;
-        bound_extra     = trunk ? leader_layer_rows : NULL;
-        bound_extra_count = trunk ? leader_layer_rows_count : 0;
-        in_window      = false;
-        first_key_seen = false;
+    in_window      = window_pending;
+    window_pending = false;
+    first_key_seen = false;
+    if (in_window) {
+        deadline = (window_ms != 0) ? (uint16_t)(timer_read() + window_ms) : 0;
+        return;
+    }
+    // The trunk, or a namespace. The trunk is two lists: LEADER_GLOBAL, then LEADER_LAYERS.
+    text_sent         = false;
+    screen[0]         = '\0';
+    choice_count      = 0;
+    table_count       = 1;
+    tables[0].rows    = active_rows;
+    tables[0].count   = active_count;
+    tables[0].text[0] = '\0';
+    if (active_rows == leader_seqs_global) {
+        tables[1].rows    = leader_layer_rows;
+        tables[1].count   = leader_layer_rows_count;
+        tables[1].text[0] = '\0';
+        table_count       = 2;
     }
 }
 
@@ -341,70 +505,89 @@ static bool leader_block_is_titled(const leader_node_t* row) {
 // that key was resolved on.
 static layer_state_t leader_live_layers(void) { return layer_state | default_layer_state; }
 
-static void leader_scan_entries(const leader_node_t* rows, uint8_t count, const uint16_t* seq, uint8_t num_seq,
-                                const leader_node_t** hit, bool* longer) {
-    for (uint8_t i = 0; i < count; ++i)
-        if (leader_is_entry(&rows[i])) leader_classify(&rows[i], seq, num_seq, hit, longer);
-}
+// One key against one row; a match joins found[], and past the limit the lowest goes.
+typedef struct {
+    const uint16_t* seq;
+    uint8_t         num_seq;
+    leader_hit_t    found[LEADER_MERGE_MAX];
+    uint8_t         count;
+    bool            longer;
+} leader_scan_t;
 
-// L_APP blocks matching the focused window: the app-wide ones, or the window
-// ones when .titled. Both tiers go through the notifier's own matcher; with no
-// host context yet (ctx == ""), no app block applies.
-static void leader_scan_app(const leader_node_t* rows, uint8_t count, const uint16_t* seq, uint8_t num_seq,
-                            const char* ctx, bool titled, const leader_node_t** hit, bool* longer) {
-    for (uint8_t i = 0; i < count; ++i) {
-        const leader_node_t* row = &rows[i];
-        if (row->app == NULL || leader_block_is_titled(row) != titled) continue;
-        if (ctx[0] != '\0' && match_pattern(row->app, ctx, false))
-            for (uint8_t j = 0; j < row->kid_count; ++j) leader_classify(&row->kids[j], seq, num_seq, hit, longer);
+static void leader_scan_row(leader_scan_t* scan, const leader_node_t* row, uint8_t table) {
+    const leader_node_t* hit = NULL;
+    leader_classify(row, scan->seq, scan->num_seq, &hit, &scan->longer);
+    if (hit == NULL) return;
+    if (scan->count == LEADER_MERGE_MAX) {
+        memmove(&scan->found[0], &scan->found[1], sizeof(scan->found[0]) * (LEADER_MERGE_MAX - 1));
+        --scan->count;
     }
+    scan->found[scan->count].node    = hit;
+    scan->found[scan->count++].table = table;
+}
+static void leader_scan_block(leader_scan_t* scan, const leader_node_t* block, uint8_t table) {
+    for (uint8_t i = 0; i < block->kid_count; ++i) leader_scan_row(scan, &block->kids[i], table);
 }
 
-// L_LAYER blocks of every live layer, lowest first, so a higher layer's match
-// lands last and wins.
-static void leader_scan_layers(const leader_node_t* rows, uint8_t count, const uint16_t* seq, uint8_t num_seq,
-                               layer_state_t live, const leader_node_t** hit, bool* longer) {
+// One list, lowest rank first: its own rows, then the blocks of every live layer
+// (a higher layer later, so it wins), then L_APP blocks matching the focused window:
+// whole classes, then single windows. With no host context yet, no app block applies.
+static void leader_scan_table(leader_scan_t* scan, uint8_t table, layer_state_t live, const char* ctx) {
+    const leader_node_t* rows  = tables[table].rows;
+    const uint8_t        count = tables[table].count;
+    for (uint8_t i = 0; i < count; ++i) {
+        if (leader_is_entry(&rows[i])) leader_scan_row(scan, &rows[i], table);
+    }
     for (uint8_t l = 0; l < 32; ++l) {
         if (!(live & ((layer_state_t)1 << l))) continue;
         for (uint8_t i = 0; i < count; ++i) {
-            const leader_node_t* row = &rows[i];
-            if (row->app == NULL && row->layer == (uint8_t)(l + 1))
-                for (uint8_t j = 0; j < row->kid_count; ++j) leader_classify(&row->kids[j], seq, num_seq, hit, longer);
+            if (rows[i].app == NULL && rows[i].layer == (uint8_t)(l + 1)) leader_scan_block(scan, &rows[i], table);
+        }
+    }
+    if (ctx[0] == '\0') return;
+    for (uint8_t titled = 0; titled < 2; ++titled) {
+        for (uint8_t i = 0; i < count; ++i) {
+            if (rows[i].app != NULL && leader_block_is_titled(&rows[i]) == (titled != 0) &&
+                match_pattern(rows[i].app, ctx, false)) {
+                leader_scan_block(scan, &rows[i], table);
+            }
         }
     }
 }
 
 void super_leader_add_user(const uint16_t* seq, uint8_t num_seq, bool* partial) {
     if (in_window && num_seq > 0) first_key_seen = true;
-    const leader_node_t* hit    = NULL;
-    bool                 longer = false;
-    const layer_state_t  live   = leader_live_layers();
-    const char* const    ctx    = notifier_current_context();
-    // Both tables at every tier; the last match wins. Entries, then the live
-    // layers' blocks, then app blocks, then window blocks. LEADER_LAYERS is the
-    // second table, so it lands after the trunk's own rows at every tier.
-    const leader_node_t* tables[2] = {bound_rows, bound_extra};
-    const uint8_t        counts[2] = {bound_count, bound_extra_count};
-    for (uint8_t t = 0; t < 2; ++t) leader_scan_entries(tables[t], counts[t], seq, num_seq, &hit, &longer);
-    for (uint8_t t = 0; t < 2; ++t) leader_scan_layers(tables[t], counts[t], seq, num_seq, live, &hit, &longer);
-    for (uint8_t t = 0; t < 2; ++t) leader_scan_app(tables[t], counts[t], seq, num_seq, ctx, false, &hit, &longer);
-    for (uint8_t t = 0; t < 2; ++t) leader_scan_app(tables[t], counts[t], seq, num_seq, ctx, true, &hit, &longer);
-    if (hit == NULL) {
-        if (longer) *partial = true;
+    leader_scan_t scan;
+    memset(&scan, 0, sizeof scan);
+    scan.seq     = seq;
+    scan.num_seq = num_seq;
+    const layer_state_t live = leader_live_layers();
+    const char* const   ctx  = notifier_current_context();
+    for (uint8_t t = 0; t < table_count; ++t) leader_scan_table(&scan, t, live, ctx);
+    if (scan.longer) *partial = true;
+    if (scan.count == 0) {
+        // A child on NEXT_KEY comes first; with nothing to swap to, the key types itself.
+        if (in_window && num_seq == 1 && !scan.longer && seq[0] == LEADER_TREE_NEXT_KEY && leader_has_next()) {
+            super_leader_set_match(SUPER_LEADER_FUN(leader_next, NULL));
+        }
         return;
     }
-    // A parent goes to the engine as a callback so the children can be armed
-    // after its output. It reports no continuation, so it resolves on the press.
-    super_leader_set_match(hit->kid_count != 0 ? SUPER_LEADER_FUN(leader_emit_node, (void*)hit) : hit->output);
-    if (longer) *partial = true;
+    memcpy(hits, scan.found, sizeof hits);
+    hit_count = scan.count;
+    // A plain keycode with nothing to retype first goes straight to the engine, which
+    // holds it for as long as the key is held. Everything else is emitted here.
+    const leader_hit_t top = hits[hit_count - 1];
+    if (top.node->output.fn == NULL && top.node->kid_count == 0 && strcmp(screen, tables[top.table].text) == 0) {
+        super_leader_set_match(top.node->output);
+    } else {
+        super_leader_set_match(SUPER_LEADER_FUN(leader_emit, NULL));
+    }
 }
 
 void super_leader_end_user(bool successful_match) {
     (void)successful_match;  // a parent's window is armed by its own emit callback, after this
     in_window      = false;
     first_key_seen = false;
-    pending_kids   = NULL;
-    pending_count  = 0;
 }
 
 // ---- QMK hooks this machinery owns -------------------------------------------
@@ -449,6 +632,7 @@ static uint8_t leader_collect(const leader_node_t* rows, uint8_t count, const le
 
 uint8_t leader_tree_next(const leader_node_t** out, uint8_t max) {
     if (!super_leader_sequence_active() || first_key_seen) return 0;
-    return leader_collect(bound_extra, bound_extra_count, out, max,
-                          leader_collect(bound_rows, bound_count, out, max, 0));
+    uint8_t n = 0;
+    for (uint8_t t = 0; t < table_count; ++t) n = leader_collect(tables[t].rows, tables[t].count, out, max, n);
+    return n;
 }
