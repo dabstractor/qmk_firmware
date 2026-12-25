@@ -60,6 +60,7 @@ static void caps_word_toggle(void) {
 }
 #include "../utils/mods.c" // MOD_DISPATCH lives next to IF_MODS_ELSE; the extracted tmux_win_prev uses it
 #include "../keycombo.h"
+static bool caps_keys_process(uint16_t keycode, keyrecord_t *record) { return false; } // test_caps_keys.c covers it
 #include "review_handlers.inc"
 
 // Exercise the verbatim routing with a controllable early consumer. This

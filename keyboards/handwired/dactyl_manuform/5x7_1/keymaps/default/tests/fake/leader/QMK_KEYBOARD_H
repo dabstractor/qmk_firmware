@@ -102,6 +102,7 @@ bool     timer_expired(uint16_t current, uint16_t deadline);
 void process_record(keyrecord_t* record);
 void send_string_P(const char* str);
 void send_string(const char* str);
+void tap_code16(uint16_t keycode);
 
 // The engine logs unconditionally inside process_output_event().
 #define dprintf(...) do { } while (0)

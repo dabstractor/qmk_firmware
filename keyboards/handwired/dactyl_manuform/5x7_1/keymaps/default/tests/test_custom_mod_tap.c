@@ -4,7 +4,7 @@
 // below is the production code compiled into the firmware.
 #include "cmt_fakes.h"
 #include "../custom_keycodes.h"
-#include "keymap_policy.inc"
+#include "fixture_policy.inc" /* a fixed policy with every feature in use; the live one is covered by test_caps_keys.c */
 #include "../custom_mod_map.c"
 #include "../per_key_settings.c"
 #include "cmt_harness.h"

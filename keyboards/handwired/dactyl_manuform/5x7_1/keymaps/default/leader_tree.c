@@ -21,6 +21,7 @@
 // strict prefix of the other's with a different output.
 //   L_STR((keys), "string")   string; SS_* macros ok     L_PW(...) appends Enter
 //   L_KEY((keys), keycode)     keycode re-enters process_record
+//   L_CHORD((keys), chord)    a chord sent straight to the host, e.g. LGUI(KC_F)
 //   L_FN((keys), handler)     any handler by name (declare in custom_keycodes.h)
 //   L_BSPC(n)                 n backspaces before the text: L_STR((KC_T), L_BSPC(6) "x/")
 //   L_BOL / L_EOL             line start / line end (Ctrl-A / Ctrl-E) inside a string
@@ -203,7 +204,7 @@ LEADER_LAYERS(
             L_STR((KC_U), "usb-internals\n"),
         )),
         L_STR((KC_F), SS_LCTL("f")),
-        L_STR((KC_G), BROWSER_URL_BAR_STR "github.com/", (
+        L_STR((KC_G), BROWSER_URL_BAR_STR "https://github.com/", (
             L_STR((KC_D), "dabstractor/", (
                 L_STR((KC_S), "stagecoach\n"),
                 L_STR((KC_T), "tmux-", (
@@ -409,31 +410,64 @@ LEADER_LAYERS(
     // )
 )
 
-// ---- Desktop leader: Hyprland, by name instead of by chord. ----------------------------
-// Opens only this table. NOT ON A KEY YET: the left thumb's tap is still Caps Word. To put
-// it there, change that row of CUSTOM_MOD_TAPS (keymap.c) from activate_caps_word_toggle to
-// L_START(DESKTOP_LEADER). Each row sends a chord Hyprland already binds.
+// ---- Desktop leader: tap the left thumb. ------------------------------------------------
+// Every row sends a chord Hyprland already binds (~/.config/hypr/custom), unchanged, so the
+// old chords keep working next to it. L_CHORD((keys), chord) goes straight to the host.
 // A parent with "" types nothing and just opens its children.
-LEADER_NAMESPACE(DESKTOP_LEADER,
-    L_KEY((KC_W), KC_F15),                          // window mode: knob resizes, A arranges, W carries (winmode.lua)
-    L_KEY((KC_N), LGUI(KC_N)),                      // neovide
-    L_KEY((KC_T), LALT(LGUI(KC_T))),                // terminal
-    L_KEY((KC_O), LALT(LGUI(KC_TAB))),              // overview
-    L_KEY((KC_F), LALT(LGUI(KC_F))),                // faux fullscreen
-    L_KEY((KC_E), LCTL(LGUI(KC_E))),                // emoji picker
-    L_STR((KC_B), "", (                             // brave
-        L_KEY((KC_B), LGUI(KC_P)),                  //   main profile
-        L_KEY((KC_S), LCTL(LGUI(KC_P))),            //   second profile
-        L_KEY((KC_P), LALT(LGUI(KC_P))),            //   pick one
+LEADER_NAMESPACE(desktop,
+    // Knobs: one letter, then both thumbs are free to turn. Ends when you stop (winmode.lua).
+    L_CHORD((KC_R), LGUI(KC_W)),                    // resize
+    L_CHORD((KC_S), LALT(LGUI(KC_W))),              // swap / move
+    L_CHORD((KC_F), LCTL(LGUI(KC_W))),              // focus
+    L_CHORD((KC_C), LSFT(LGUI(KC_W))),              // carry to another workspace
+
+    L_STR((KC_W), "", (                             // this window
+        L_CHORD((KC_F), LGUI(KC_F)),                //   fullscreen
+        L_CHORD((KC_M), LALT(LGUI(KC_F))),          //   maximize (faux fullscreen)
+        L_CHORD((KC_T), LALT(LGUI(KC_SPC))),        //   tile / float
+        L_CHORD((KC_S), LALT(LGUI(KC_S))),          //   send to scratchpad
+        L_CHORD((KC_G), LCTL(LALT(LGUI(KC_S)))),    //   go there with it
     )),
-    L_STR((KC_S), "", (                             // scratchpad
-        L_KEY((KC_S), LCTL(LGUI(KC_S))),            //   show or hide
-        L_KEY((KC_M), LALT(LGUI(KC_S))),            //   move this window there
-        L_KEY((KC_F), LCTL(LALT(LGUI(KC_S)))),      //   move it there and follow
+    L_CHORD((KC_D), LCTL(LGUI(KC_S))),              // drawer: show / hide the scratchpad
+    L_CHORD((KC_O), LALT(LGUI(KC_TAB))),            // overview
+
+    L_CHORD((KC_T), LALT(LGUI(KC_T))),              // new terminal
+    L_CHORD((KC_N), LGUI(KC_N)),                    // neovide
+    L_CHORD((KC_Q), LGUI(KC_SCLN)),                 // quick note (obsidian)
+    L_CHORD((KC_U), LGUI(KC_U)),                    // clickup
+    L_CHORD((KC_H), LGUI(KC_B)),                    // htop (btop)
+    L_CHORD((KC_K), LGUI(KC_C)),                    // kalculator
+    L_CHORD((KC_E), LGUI(KC_E)),                    // emoji and characters
+    L_CHORD((KC_Y), LGUI(KC_ENT)),                  // yank history (clipboard)
+    L_CHORD((KC_SPC), LGUI(KC_X)),                  // play / pause
+
+    L_STR((KC_A), "", (                             // ai
+        L_CHORD((KC_A), LGUI(KC_A)),                //   claude
+        L_CHORD((KC_C), LCTL(LGUI(KC_A))),          //   chatgpt, main profile
+        L_CHORD((KC_S), LALT(LGUI(KC_A))),          //   chatgpt, second profile
+    )),
+    L_STR((KC_B), "", (                             // brave
+        L_CHORD((KC_B), LGUI(KC_P)),                //   main profile
+        L_CHORD((KC_S), LCTL(LGUI(KC_P))),          //   second profile
+        L_CHORD((KC_P), LALT(LGUI(KC_P))),          //   pick one
+    )),
+    L_STR((KC_M), "", (                             // messages and mail
+        L_CHORD((KC_M), LGUI(KC_M)),                //   mattermost
+        L_CHORD((KC_S), LALT(LGUI(KC_M))),          //   signal
+        L_CHORD((KC_G), LGUI(KC_I)),                //   gmail, main profile
+        L_CHORD((KC_H), LALT(LGUI(KC_I))),          //   gmail, second profile
+        L_CHORD((KC_Z), LCTL(LGUI(KC_I))),          //   zoho
+        L_CHORD((KC_J), LCTL(LALT(LGUI(KC_V)))),    //   jitsi
+    )),
+    L_STR((KC_P), "", (                             // picture of the screen
+        L_CHORD((KC_S), LSFT(LGUI(KC_S))),          //   snip
+        L_CHORD((KC_T), LSFT(LGUI(KC_X))),          //   text from it
+        L_CHORD((KC_C), LSFT(LGUI(KC_C))),          //   color picker
+        L_CHORD((KC_R), LSFT(LGUI(KC_R))),          //   record a region
     )),
     L_STR((KC_V), "", (                             // voice typing
-        L_KEY((KC_V), LCTL(LALT(LGUI(KC_D)))),      //   big model
-        L_KEY((KC_L), LALT(LGUI(KC_D))),            //   lite model
-        L_KEY((KC_B), LCTL(LGUI(KC_D))),            //   whole sentence at the end
+        L_CHORD((KC_V), LCTL(LALT(LGUI(KC_D)))),    //   big model
+        L_CHORD((KC_L), LALT(LGUI(KC_D))),          //   lite model
+        L_CHORD((KC_B), LCTL(LGUI(KC_D))),          //   whole sentence at the end
     )),
 )

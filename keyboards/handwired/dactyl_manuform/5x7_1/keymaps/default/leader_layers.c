@@ -168,6 +168,11 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
 #define L_KEY(...) L_ENTRY_(L_KEY, __VA_ARGS__)
 #define L_KEY_2_(keys_, kc_) L_ROW_(keys_, SUPER_LEADER_KEY(kc_))
 #define L_KEY_3_(keys_, kc_, kids_) L_ROW_K_(keys_, SUPER_LEADER_KEY(kc_), kids_)
+// A chord sent straight to the host: no layer, Vim mode or handler here can touch it.
+#define L_CHORD(...) L_ENTRY_(L_CHORD, __VA_ARGS__)
+#define LEADER_CHORD(kc_) (super_leader_output_t){ .fn = leader_send_chord, .param = { .user_data = (void*)(uintptr_t)(kc_) } }
+#define L_CHORD_2_(keys_, kc_) L_ROW_(keys_, LEADER_CHORD(kc_))
+#define L_CHORD_3_(keys_, kc_, kids_) L_ROW_K_(keys_, LEADER_CHORD(kc_), kids_)
 #define L_UNI(...) L_ENTRY_(L_UNI, __VA_ARGS__)
 #define L_UNI_2_(keys_, str_) L_ROW_(keys_, SUPER_LEADER_UNI(str_))
 #define L_UNI_3_(keys_, str_, kids_) L_ROW_K_(keys_, SUPER_LEADER_UNI(str_), kids_)
@@ -200,6 +205,9 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
     const leader_node_t leader_layer_rows[] = { __VA_ARGS__ }; \
     const uint8_t leader_layer_rows_count = sizeof(leader_layer_rows) / sizeof(leader_layer_rows[0]);
 
+// A namespace closes by itself after LEADER_TREE_CHILD_TIMEOUT, so a stray tap of
+// its key cannot turn a letter typed later into a command. Its key again closes it.
+//
 // LEADER_NAMESPACE(NAME, first row, more rows…) — the table of a second leader
 // key. Keying that key with L_START(NAME) in CUSTOM_KEYS opens this table and
 // only this table. Zero rows cannot compile: an empty table would make the key
@@ -211,7 +219,8 @@ _Static_assert(LEADER_TREE_CHILD_TIMEOUT == 0 || LEADER_TREE_CHILD_TIMEOUT <= 30
     _Static_assert(sizeof(LEADER_CAT(leader_rows_, id_)) > 0,                         \
                    "LEADER_NAMESPACE(" #id_ "): an empty table would make the key dead"); \
     void LEADER_CAT(leader_start_, id_)(uint16_t keycode, keyrecord_t* record) {      \
-        (void)keycode; (void)record;                                                  \
+        (void)record;                                                                 \
+        if (leader_just_closed(LEADER_CAT(leader_rows_, id_), keycode)) return;       \
         leader_trigger(LEADER_CAT(leader_rows_, id_),                                 \
                        sizeof(LEADER_CAT(leader_rows_, id_)) / sizeof(leader_node_t)); \
     }
@@ -276,6 +285,8 @@ static bool     first_key_seen;             // a key has been typed in this wind
 static bool     text_sent;                  // this sequence has already typed something
 static uint16_t window_ms = LEADER_TREE_CHILD_TIMEOUT;  // 0 = no timeout
 static uint16_t deadline;
+static const leader_node_t* closed_rows;    // the table an unknown key just closed…
+static uint16_t               closed_key;    // …and that key, until the next press
 static keypos_t noted_pos;                  // where the last physical key went down
 
 // Set aside held and latched modifiers around an engine (re)start. The engine
@@ -453,6 +464,16 @@ void leader_trigger(const leader_node_t* rows, uint8_t count) {
 // The main leader key's tap (TD_LEAD_FN, via tap_dance.c).
 void leader_toggle(void) { leader_trigger(leader_seqs_global, leader_seqs_global_count); }
 
+// A tap/hold leader key reaches the engine at its press, which closes the table, and
+// then taps on release: that tap means "close", not "open again".
+static bool leader_just_closed(const leader_node_t* rows, uint16_t keycode) {
+    const bool same = closed_rows == rows && closed_key == keycode;
+    closed_rows     = NULL;
+    return same;
+}
+
+static void leader_send_chord(void* user_data) { tap_code16((uint16_t)(uintptr_t)user_data); }
+
 void leader_tree_set_window_ms(uint16_t ms) { window_ms = ms; }
 
 void super_leader_start_user(void) {
@@ -476,6 +497,8 @@ void super_leader_start_user(void) {
         tables[1].count   = leader_layer_rows_count;
         tables[1].text[0] = '\0';
         table_count       = 2;
+    } else {
+        deadline = (window_ms != 0) ? (uint16_t)(timer_read() + window_ms) : 0;
     }
 }
 
@@ -556,7 +579,7 @@ static void leader_scan_table(leader_scan_t* scan, uint8_t table, layer_state_t 
 }
 
 void super_leader_add_user(const uint16_t* seq, uint8_t num_seq, bool* partial) {
-    if (in_window && num_seq > 0) first_key_seen = true;
+    if (num_seq > 0) first_key_seen = true;
     leader_scan_t scan;
     memset(&scan, 0, sizeof scan);
     scan.seq     = seq;
@@ -569,6 +592,9 @@ void super_leader_add_user(const uint16_t* seq, uint8_t num_seq, bool* partial) 
         // A child on NEXT_KEY comes first; with nothing to swap to, the key types itself.
         if (in_window && num_seq == 1 && !scan.longer && seq[0] == LEADER_TREE_NEXT_KEY && leader_has_next()) {
             super_leader_set_match(SUPER_LEADER_FUN(leader_next, NULL));
+        } else if (num_seq > 0 && !scan.longer) {
+            closed_rows = active_rows;
+            closed_key  = seq[num_seq - 1];
         }
         return;
     }
@@ -593,10 +619,10 @@ void super_leader_end_user(bool successful_match) {
 // ---- QMK hooks this machinery owns -------------------------------------------
 // keymap.c defines neither. If it ever needs to, rename these and call both.
 
-// Child-window timeout. The engine's own timer never fires here: the trunk has
-// no initial timeout, and a window has no keys yet.
+// Timeout of a child window, and of a namespace. The engine's own timer never fires
+// here: no key has been typed yet. The main trunk waits as long as you like.
 void housekeeping_task_user(void) {
-    if (in_window && !first_key_seen && deadline != 0 && super_leader_sequence_active() &&
+    if ((in_window || active_rows != leader_seqs_global) && !first_key_seen && deadline != 0 && super_leader_sequence_active() &&
         timer_expired(timer_read(), deadline)) {
         super_leader_cancel();
     }
@@ -606,7 +632,10 @@ void housekeeping_task_user(void) {
 // re-enters with the position the engine gives a held leaf L_KEY.
 bool pre_process_record_user(uint16_t keycode, keyrecord_t* record) {
     (void)keycode;
-    if (record->event.pressed) noted_pos = record->event.key;
+    if (record->event.pressed) {
+        noted_pos   = record->event.key;
+        closed_rows = NULL;
+    }
     return true;  // keep the rest of the pre-process chain
 }
 

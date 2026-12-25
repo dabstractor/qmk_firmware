@@ -24,7 +24,7 @@ extract CUSTOM_MOD_TAPS > "$TMP/keymap_policy.inc"
 extract CUSTOM_MOD_TAP_CHORDS >> "$TMP/keymap_policy.inc"
 extract NATIVE_TAP_HOLD >> "$TMP/keymap_policy.inc"
 grep -q 'X(VIM_COMMAND' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAPS from keymap.c"; exit 1; }
-grep -q 'X(CAPS_WORD_TOGGLE, THUMB_ENTER' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAP_CHORDS from keymap.c"; exit 1; }
+grep -q '^#define CUSTOM_MOD_TAP_CHORDS' "$TMP/keymap_policy.inc" || { echo "could not extract CUSTOM_MOD_TAP_CHORDS from keymap.c"; exit 1; }
 grep -q 'X(RCTL_T(KC_SPC)' "$TMP/keymap_policy.inc" || { echo "could not extract NATIVE_TAP_HOLD from keymap.c"; exit 1; }
 
 cc "${CFLAGS[@]}" -o "$TMP/test_custom_mod_tap" test_custom_mod_tap.c
@@ -42,6 +42,9 @@ awk '/^bool (pre_process_record_kb|process_record_user)\(/ { p = 1 } p { print }
 grep -q 'pre_process_record_kb' "$TMP/review_dispatch.inc" || { echo "could not extract pre_process_record_kb from keymap.c"; exit 1; }
 cc "${CFLAGS[@]}" -Wno-unused-parameter -o "$TMP/test_custom_mod_tap_review" test_custom_mod_tap_review.c
 "$TMP/test_custom_mod_tap_review"
+# The keymap's real thumb and pinky, through the real routing.
+cc "${CFLAGS[@]}" -Wno-unused-parameter -Wno-unused-function -o "$TMP/test_caps_keys" test_caps_keys.c
+"$TMP/test_caps_keys"
 
 # ---- build-time rejection: malformed declarations must not compile -------------
 PRELUDE='#include "cmt_fakes.h"

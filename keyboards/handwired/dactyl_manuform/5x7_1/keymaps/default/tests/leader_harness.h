@@ -120,6 +120,9 @@ void send_string_P(const char* s) {
 }
 
 void send_string(const char* s) { send_string_P(s); }
+static uint16_t last_chord;  // tap_code16(): what L_CHORD rows send
+static int      chords;
+void tap_code16(uint16_t keycode) { last_chord = keycode; ++chords; }
 
 // Same trampolines as custom_keycodes.c.
 void leader_call_keycode_handler(void* user_data) { ((keycode_handler_t)user_data)(0, NULL); }

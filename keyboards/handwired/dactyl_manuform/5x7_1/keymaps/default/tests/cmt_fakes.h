@@ -115,6 +115,8 @@ void caps_word_off(void) {
         fake_caps_word = false;
     }
 }
+bool     is_caps_word_on(void) { return fake_caps_word; }
+void     caps_word_on(void) { fake_mods = 0; fake_oneshot_mods = 0; fake_caps_word = true; }
 void     del_mods(uint8_t mods) { fake_mods &= ~mods; }
 void     add_mods(uint8_t mods) { fake_mods |= mods; }
 uint8_t  get_weak_mods(void) { return fake_weak_mods; }

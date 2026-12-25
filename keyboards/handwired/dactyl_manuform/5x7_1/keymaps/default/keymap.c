@@ -24,9 +24,9 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
         KC_GRV,           KC_1,              KC_2,     KC_3,   KC_4,   KC_5,   KC_HOME,
         KC_TAB,           KC_Q,              KC_W,     KC_E,   KC_R,   KC_T,   KC_END,
         KC_ESC,           KC_A,              KC_S,     KC_D,   KC_F,   KC_G,   KC_PGUP,
-        MO(_MOUSE),       KC_Z,              KC_X,     KC_C,   KC_V,   KC_B,   KC_PGDN,
+        CAPS_KEY,         KC_Z,              KC_X,     KC_C,   KC_V,   KC_B,   KC_PGDN,
         KC_ENT,           POWERSCROLL_HOLD,  KC_LBRC,  KC_RBRC,
-                                             CAPS_WORD_TOGGLE,  TMUX_LEADER,
+                                             THUMB_DESKTOP,     TMUX_LEADER,
                                              KC_LALT,           TERM_TOGGLE,
                                              MO(_NUMPAD),       MO(_FN),
                                              MS_BTN4,
@@ -383,6 +383,12 @@ DEFINE_ENCODER_PAIRS({ });
 //                                      stays Enter, and Caps Lock stays on for it
 //                                      (multi-line CAPS). Hold the key alone to escape.
 //
+//     .caps_drop = CMT_ON              pressed while Caps Lock or Caps Word is on,
+//                                      this key turns both off instead of tapping,
+//                                      unless it was used to shift a symbol
+//                                      (! ? " + { ...): then caps stays on.
+//                                      Which keys count: caps_keys.c.
+//
 // Chords, one row per pair (CUSTOM_MOD_TAP_CHORDS below):
 //   X(first, second, handler[, chord_term_ms])
 //     both keys down together (the second pressed while the first is still
@@ -390,8 +396,7 @@ DEFINE_ENCODER_PAIRS({ });
 //     once — no tap, no hold, either release order, either press order. Each
 //     key may belong to at most one pair, and both must be CUSTOM_MOD_TAPS rows
 //     or the build fails.
-//   THUMB_ENTER (right thumb Shift/Enter) is a custom binding so it can chord
-//   with the left thumb Shift; its tap is Enter, its hold right Shift.
+//   THUMB_ENTER (right thumb): tap Enter, hold right Shift. No caps role.
 //
 // Global rules (machinery, not per key): touching any Shift key — a Shift hold
 // here or a plain Shift key — turns the host's Caps Lock off when that Shift is
@@ -409,11 +414,11 @@ DEFINE_ENCODER_PAIRS({ });
 //   with .term, .hold_on_press, .permissive, .retro, .speculative.
 //   Unlisted keys use QMK's defaults.
 // ============================================================================
-// CAPS_WORD_TOGGLE is the left thumb Shift: tap toggles Caps Word, hold left Shift.
+// THUMB_DESKTOP is the left thumb: tap opens the desktop leader (leader_tree.c), hold left Shift.
 #define CUSTOM_MOD_TAPS(X)                        \
     X(TERM_TOGGLE,       KC_LGUI, term_toggle, CMT_SET(.speculative = CMT_ON)) /* WM key — GUI report from key-down */ \
     X(TMUX_LEADER,       KC_LCTL, tmux_leader)     \
-    X(CAPS_WORD_TOGGLE,  KC_LSFT, activate_caps_word_toggle, CMT_SET(.caps_escape = CMT_ON, .caps_escape_tap = CMT_ON)) \
+    X(THUMB_DESKTOP,     KC_LSFT, leader_start_desktop, CMT_SET(.caps_drop = CMT_ON)) \
     X(TOGGLE_MOUSE,      KC_RSFT, toggle_mouse_layer) \
     X(BROWSER_URL_BAR,   KC_LCTL, browser_url_bar)  \
     X(TAB_EXTRACT,       KC_RALT, tab_extract_combine) \
@@ -428,12 +433,10 @@ DEFINE_ENCODER_PAIRS({ });
     X(VIM_BUFFERS,       KC_LCTL, vim_buffers)     \
     X(VIM_TAB_LEADER,    KC_RALT, vim_tab_leader)  \
     X(VLC_START_STOP,    KC_LCTL, vlc_start_stop) \
-    X(THUMB_ENTER,       KC_RSFT, thumb_enter, CMT_SET(.term = TAPPING_TERM - 25, .caps_escape = CMT_ON))
+    X(THUMB_ENTER,       KC_RSFT, thumb_enter, CMT_SET(.term = TAPPING_TERM - 25))
 
-// Both thumb Shifts together: toggle Caps Lock (and turn Caps Word off first) —
-// from Caps Lock ON that turns it off.
-#define CUSTOM_MOD_TAP_CHORDS(X) \
-    X(CAPS_WORD_TOGGLE, THUMB_ENTER, caps_lock_chord, 90)
+// No pairs right now. Caps Lock and Caps Word live in caps_keys.c.
+#define CUSTOM_MOD_TAP_CHORDS(X)
 
 #define NATIVE_TAP_HOLD(X) \
     X(RCTL_T(KC_SPC), NTH_SET(.term = TAPPING_TERM + 150, .speculative = CMT_ON)) \
@@ -443,6 +446,7 @@ DEFINE_ENCODER_PAIRS({ });
 // per-key callbacks.
 #include "./custom_mod_map.c"
 #include "./per_key_settings.c"
+#include "./caps_keys.c"
 #include "./leader_tree.c"
 
 // Plain custom keys (no hold side). Custom mod-taps live in CUSTOM_MOD_TAPS
@@ -520,6 +524,8 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     // "Shift used alone turns Caps Lock off" rule, since this keymap may
     // consume the press before point 2.
     if (custom_mod_tap_process_early(keycode, record)) return false;
+
+    if (caps_keys_process(keycode, record)) return false;
 
     if (!process_vim_mode(keycode, record)) return false;
 

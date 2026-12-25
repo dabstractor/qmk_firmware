@@ -94,6 +94,7 @@ typedef struct {
     cmt_tri_t permissive;    // inherit = off: QMK permissive hold, see cmt_permissive()
     cmt_tri_t caps_escape;      // inherit = off: Caps Lock on at the press, released BY ITSELF → Caps Lock and Caps Word off
     cmt_tri_t caps_escape_tap;   // inherit = off: …and a QUICK tap escapes the same way instead of running its tap action
+    cmt_tri_t caps_drop;         // inherit = off: pressed while Caps Lock or Caps Word is on, it never taps; released alone, both go off (caps_keys.c decides for keys used with it)
 } custom_mod_tap_settings_t; // Chords are not a setting: they are declared in
                              // CUSTOM_MOD_TAP_CHORDS.
 
@@ -216,6 +217,10 @@ static bool cmt_caps_escape(const custom_mod_tap_t *binding) {
 }
 static bool cmt_caps_escape_tap(const custom_mod_tap_t *binding) {
     return cmt_tri(binding->settings.caps_escape_tap, false);
+}
+
+static bool cmt_caps_drop(const custom_mod_tap_t *binding) {
+    return cmt_tri(binding->settings.caps_drop, false);
 }
 
 // Tapping term of a custom key, or 0 if `keycode` is not one (per_key_settings.c
@@ -465,6 +470,10 @@ void custom_mod_tap_caps_toggle(void) {
 // Caps Lock off for any other keymap path (leader SPACE reset).
 bool custom_mod_tap_caps_lock_off(void) {
     return cmt_caps_lock_off();
+}
+
+bool custom_mod_tap_caps_any(void) {
+    return is_caps_word_on() || cmt_caps_is_on();
 }
 
 // ---- Time --------------------------------------------------------------------
@@ -808,7 +817,7 @@ static void cmt_press(const custom_mod_tap_t *binding, keyrecord_t *record, uint
         // once, now, with a release-shaped record; the physical release is then
         // ignored. No stale callback, no unowned bit. A .caps_escape_tap key
         // pressed under Caps Lock would only have tapped to escape: do that.
-        if (escape && cmt_caps_escape_tap(binding)) {
+        if (escape && (cmt_caps_escape_tap(binding) || cmt_caps_drop(binding))) {
             caps_word_off();
             cmt_caps_lock_off();
             return;
@@ -861,7 +870,7 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
     switch (slot->state) {
         case CMT_PENDING:
             if (!cmt_timed_out(slot, cmt_event_time(record->event))) {
-                if (slot->escape && cmt_caps_escape_tap(slot->binding)) { // a quick tap escapes: everything off, no tap action
+                if (slot->escape && (cmt_caps_escape_tap(slot->binding) || cmt_caps_drop(slot->binding))) { // a quick tap escapes: everything off, no tap action
                     cmt_mod_release(slot);
                     slot->state = CMT_FREE;
                     caps_word_off();
@@ -893,6 +902,21 @@ static void cmt_release(cmt_slot_t *slot, keyrecord_t *record) {
 // ============================================================================
 // Public surface (keymap.c and the notifier hook)
 // ============================================================================
+
+bool custom_mod_tap_down(uint16_t keycode) {
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
+        if (cmt_slots[i].state != CMT_FREE && cmt_slots[i].binding->keycode == keycode) return true;
+    }
+    return false;
+}
+
+// …and Caps Lock or Caps Word was on when it went down.
+bool custom_mod_tap_met_caps(uint16_t keycode) {
+    for (uint8_t i = 0; i < CUSTOM_MOD_TAP_SLOTS; i++) {
+        if (cmt_slots[i].state != CMT_FREE && cmt_slots[i].binding->keycode == keycode) return cmt_slots[i].escape;
+    }
+    return false;
+}
 
 // Term expiry from the scan loop. One transition per key; the modifier is
 // registered here only if it is not already live (lazy keys).
@@ -966,6 +990,7 @@ void custom_mod_tap_observe(uint16_t keycode, keyrecord_t *record) {
     cmt_ticket_t *ticket = cmt_ticket_issue(event);
     if (binding) {
         if (cmt_caps_escape(binding) && cmt_caps_is_on()) ticket->escape = true;
+        if (cmt_caps_drop(binding) && custom_mod_tap_caps_any()) ticket->escape = true;
         return;
     }
     ticket->partner = true;

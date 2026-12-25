@@ -41,7 +41,9 @@ enum custom_keycodes {
     CTRL_W,
     MOUSE_TO_CORNER,
     VLC_START_STOP,
-    THUMB_ENTER
+    THUMB_ENTER,
+    THUMB_DESKTOP, // left thumb: hold Shift, tap desktop leader
+    CAPS_KEY       // left pinky: Caps Word / Caps Lock with the left thumb (caps_keys.c)
 };
 
 // ---- Handler declarations --------------------------------------------------
@@ -107,6 +109,11 @@ void caps_lock_chord(void);
 // off request does nothing while an earlier tap of ours is still unconfirmed.
 void custom_mod_tap_caps_toggle(void);
 bool custom_mod_tap_caps_lock_off(void);
+bool custom_mod_tap_caps_any(void);              // Caps Lock or Caps Word is on
+bool custom_mod_tap_down(uint16_t keycode);      // this custom tap/hold key is physically held
+bool custom_mod_tap_met_caps(uint16_t keycode);  // …and a caps mode was on when it went down
+// Tap of the left thumb: LEADER_NAMESPACE(desktop, ...) in leader_tree.c.
+void leader_start_desktop(uint16_t keycode, keyrecord_t *record);
 
 // ---- Custom tap/hold machinery (custom_mod_map.c) ----------------------------
 // Escape hatch used by clear_all_options() (leader SPACE): forget pending taps, release custom holds.

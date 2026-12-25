@@ -29,7 +29,7 @@ LEADER_LAYERS(
     L_APP(WT("tty$", "*5x7_1*"), L_STR((KC_DOT), "./", (L_STR((KC_F), "flash\n")))),
     L_APP(WT("tty$", "*merika*"), L_GRAFT((KC_P), "/home/dustin/projects/", projects), L_STR((KC_DOT), "leaf")),
 )
-LEADER_NAMESPACE(DESK, L_KEY((KC_N), KC_UP), L_STR((KC_B), "", (L_KEY((KC_P), KC_DOWN))))
+LEADER_NAMESPACE(DESK, L_CHORD((KC_C), LGUI(KC_W)), L_STR((KC_D), "", (L_CHORD((KC_C), LALT(LGUI(KC_W))))), L_KEY((KC_N), KC_UP), L_STR((KC_B), "", (L_KEY((KC_P), KC_DOWN))))
 
 // What a text field holds after the logged output.
 static const char* line(void) {
@@ -113,6 +113,25 @@ int main(void) {
         CHECK(out[0] == 0);
         CHECK(ev_n == 2);
     }
+
+    // L_CHORD: exactly that chord, once, at the first level and below; then it is over.
+    chords = 0;
+    reset_all(); leader_start_DESK(1, NULL); CHECK(!press(KC_C)); feed(KC_C, false);
+    CHECK(chords == 1 && last_chord == LGUI(KC_W) && !super_leader_sequence_active());
+    reset_all(); leader_start_DESK(1, NULL); press(KC_D); feed(KC_D, false); CHECK(!press(KC_C));
+    CHECK(chords == 2 && last_chord == LALT(LGUI(KC_W)) && out[0] == 0 && !super_leader_sequence_active());
+    // A namespace left alone closes itself; the main leader keeps waiting.
+    reset_all(); leader_start_DESK(1, NULL); tick(1999); CHECK(super_leader_sequence_active());
+    tick(2); CHECK(!super_leader_sequence_active()); CHECK(press(KC_C)); CHECK(chords == 2);
+    reset_all(); leader_toggle(); tick(30000); CHECK(super_leader_sequence_active());
+    // Its own key again closes it (press reaches the engine, then the tap runs), the next opens it.
+    enum { THUMB = QK_KB_0 + 0x50 };
+    reset_all(); leader_start_DESK(THUMB, NULL);
+    CHECK(press(THUMB)); feed(THUMB, false); leader_start_DESK(THUMB, NULL); CHECK(!super_leader_sequence_active());
+    CHECK(press(THUMB)); feed(THUMB, false); leader_start_DESK(THUMB, NULL); CHECK(super_leader_sequence_active());
+    // An unknown key closes it and types itself; the thumb then opens it as usual.
+    CHECK(press(KC_Z)); CHECK(!super_leader_sequence_active());
+    CHECK(press(THUMB)); leader_start_DESK(THUMB, NULL); CHECK(super_leader_sequence_active());
 
     printf(fails == 0 ? "ok: leader merge\n" : "FAIL: leader merge, %d check(s)\n", fails);
     return fails != 0;
